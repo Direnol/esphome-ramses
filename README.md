@@ -14,7 +14,7 @@ This component suite brings complete, standalone RAMSES II device support direct
 
 See [CC1101 and Orcon troubleshooting](docs/orcon-troubleshooting.md) for radio calibration, explicit pairing options and an ESP32 DevKit V1 YAML example.
 
-[Passive Orcon telemetry](docs/orcon-telemetry.md) provides native grouped HRC and room-panel sensors.
+[Orcon telemetry and polling](docs/orcon-telemetry.md) provides grouped HRC and room-panel sensors, opt-in periodic HRC queries and a configurable Radio Link diagnostic.
 
 ---
 
