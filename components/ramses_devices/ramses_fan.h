@@ -50,6 +50,9 @@ public:
     this->remote_address_ = ramses_esp::RamsesAddress::from_string(addr);
     this->remote_address_from_yaml_ = this->remote_address_;
   }
+  void set_pairing_offer_broadcast(bool value) { pairing_offer_broadcast_ = value; }
+  void set_profile_vmn_15lf01(bool value) { profile_vmn_15lf01_ = value; }
+  void set_command_self(bool value) { command_self_ = value; }
   void set_scheme(ramses_esp::HvacScheme scheme) { this->scheme_ = scheme; }
 
   void setup() override;
@@ -82,6 +85,12 @@ protected:
 
   ramses_esp::HvacScheme scheme_{ramses_esp::HvacScheme::ORCON};
 
+  virtual bool enqueue_message_(const ramses_esp::RamsesMessage &msg);
+  bool pairing_offer_broadcast_{false};
+  bool profile_vmn_15lf01_{false};
+  bool command_self_{false};
+  uint8_t pairing_stage_{0};
+  uint32_t pairing_stage_time_{0};
   bool pairing_active_{false};
   uint32_t pairing_start_time_{0};
   uint32_t pairing_timeout_ms_{30000};

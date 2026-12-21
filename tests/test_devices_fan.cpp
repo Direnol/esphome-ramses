@@ -1,5 +1,6 @@
 #include "components/ramses_devices/ramses_fan.h"
 #include "components/ramses_esp/ramses_decoder.h"
+#include "components/ramses_devices/orcon_profile.h"
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -232,12 +233,26 @@ void test_binding_codec() {
   TEST_ASSERT(encoded_confirm.payload[0] == 0x00, "Confirm payload is 0x00");
 }
 
+class RecordingFan : public RamsesFan {
+public:
+  bool queue_ok{true};
+  std::vector<RamsesMessage> sent;
+  void elapse(uint32_t ms) { pairing_start_time_ -= ms; pairing_stage_time_ -= ms; last_offer_time_ -= ms; }
+protected:
+  bool enqueue_message_(const RamsesMessage &msg) override {
+    if (!queue_ok) return false;
+    sent.push_back(msg);
+    return true;
+  }
+};
+
 void test_pairing_handshake_simulation() {
   std::cout << "\n--- Testing 1FC9 Pairing Handshake Simulation ---\n";
 
   // When no fake_remote_address is configured, setup() derives the remote
   // address deterministically from the chip ID (or fixture fallback in tests).
-  RamsesFan fan;
+  RecordingFan fan;
+  fan.set_device_address("32:137527");
   fan.set_scheme(HvacScheme::ORCON);
   fan.setup(); // triggers chip-ID derivation
 
@@ -261,11 +276,11 @@ void test_pairing_handshake_simulation() {
   rem.to_bytes(rb);
 
   // Construct: W --- 32:137527 <remote> --:------ 1FC9 012
-  // 0031D9825FE10031DA825FE1
+  // 0031D98219370031DA821937
   char accept_frame[200];
   snprintf(
       accept_frame, sizeof(accept_frame),
-      "070  W --- 32:137527 %s --:------ 1FC9 012 0031D9825FE10031DA825FE1",
+      "070  W --- 32:137527 %s --:------ 1FC9 012 0031D98219370031DA821937",
       remote_str.c_str());
   RamsesMessage accept_msg = parse_msg(std::string(accept_frame));
   fan.on_message(accept_msg);
@@ -278,24 +293,26 @@ void test_pairing_handshake_simulation() {
               "Discovered device class is 32 (HRU)");
 
   // Test stop_pairing cancels active pairing
-  RamsesFan fan2;
+  RecordingFan fan2;
+  fan2.set_device_address("32:137527");
   fan2.set_scheme(HvacScheme::ORCON);
   fan2.start_pairing(30000);
   TEST_ASSERT(fan2.is_pairing(), "Pairing active after start");
   fan2.stop_pairing();
   TEST_ASSERT(!fan2.is_pairing(), "Pairing stopped after stop_pairing()");
 
-  RamsesFan fan3;
+  RecordingFan fan3;
+  fan3.set_device_address("32:137527");
   fan3.set_scheme(HvacScheme::ORCON);
   fan3.setup();
   fan3.start_pairing(30000);
   RamsesMessage wrong_target =
       parse_msg("070  W --- 32:137527 37:999999 --:------ 1FC9 012 "
-                "0031D9825FE10031DA825FE1");
+                "0031D98219370031DA821937");
   fan3.on_message(wrong_target);
   TEST_ASSERT(fan3.is_pairing(), "Accept for another remote is ignored");
 
-  RamsesFan fan_timeout;
+  RecordingFan fan_timeout;
   fan_timeout.start_pairing(0);
   fan_timeout.loop();
   TEST_ASSERT(!fan_timeout.is_pairing(), "Zero-duration pairing times out");
@@ -349,11 +366,72 @@ void test_chip_id_and_nvs_persistence() {
   TEST_ASSERT(!from_zero.is_valid, "u32_to_addr(0) produces invalid address");
 }
 
+void test_orcon_regression() {
+  auto remote = RamsesAddress::from_string("29:205687");
+  auto unit = RamsesAddress::from_string("32:136559");
+  auto check = [](const RamsesMessage &actual, const std::string &line) {
+    auto expected = parse_msg(line);
+    TEST_ASSERT(actual.to_raw_frame() == expected.to_raw_frame(), "On-air frame matches captured packet");
+    TEST_ASSERT(actual.len == expected.len && actual.n_payload == expected.n_payload, "Payload length matches capture");
+  };
+  check(orcon_offer(remote, true), " I --- 29:205687 63:262142 --:------ 1FC9 024 0022F17723770022F37723776710E0772377001FC9772377");
+  check(orcon_offer(remote, false), " I --- 29:205687 --:------ 29:205687 1FC9 024 0022F17723770022F37723776710E0772377001FC9772377");
+  auto accept = parse_msg(" W --- 32:136559 29:205687 --:------ 1FC9 012 0031D982156F0031DA82156F");
+  TEST_ASSERT(orcon_accept(accept, remote, unit), "Captured accept matches selected unit");
+  auto bad = accept;
+  bad.payload[5] ^= 1;
+  TEST_ASSERT(!orcon_accept(bad, remote, unit), "Reject tuple with wrong unit ID");
+  bad = accept; bad.n_payload = 11;
+  TEST_ASSERT(!orcon_accept(bad, remote, unit), "Reject truncated accept");
+  bad = accept; bad.type = RAMSES_MSG_I;
+  TEST_ASSERT(!orcon_accept(bad, remote, unit), "Reject wrong verb");
+  TEST_ASSERT(!orcon_accept(accept, remote, RamsesAddress::from_string("32:136560")), "Reject another installation");
+  check(BindingPayload::encode_confirm(remote, unit), " I --- 29:205687 32:136559 --:------ 1FC9 001 00");
+  check(orcon_identity(remote, unit), " I --- 29:205687 32:136559 --:------ 10E0 038 000001C8270A0167FFFFFFFFFFFF110B07E5564D4E2D31354C46303100000000000000000000");
+  const FanPresetMode modes[] = {FanPresetMode::LOW, FanPresetMode::MEDIUM, FanPresetMode::HIGH, FanPresetMode::AUTO};
+  for (int i = 0; i < 4; ++i) {
+    check(orcon_command(remote, unit, modes[i], false), " I --- 29:205687 32:136559 --:------ 22F1 003 000" + std::to_string(i + 1) + "04");
+    check(orcon_command(remote, unit, modes[i], true), " I --- 29:205687 --:------ 29:205687 22F1 003 000" + std::to_string(i + 1) + "04");
+  }
+  RecordingFan fan;
+  fan.set_device_address("32:136559");
+  fan.set_fake_remote_address("29:205687");
+  fan.set_profile_vmn_15lf01(true);
+  auto high = fan.make_call();
+  high.set_preset_mode("high"); high.perform();
+  check(fan.sent.back(), " I --- 29:205687 32:136559 --:------ 22F1 003 000304");
+  fan.sent.clear();
+  fan.start_pairing();
+  fan.elapse(1001); fan.queue_ok = false; fan.loop();
+  TEST_ASSERT(fan.is_pairing() && fan.sent.empty(), "Full offer queue keeps bounded retry window");
+  fan.queue_ok = true;
+  fan.on_message(bad);
+  TEST_ASSERT(fan.sent.empty(), "Invalid accept queues nothing");
+  fan.on_message(accept);
+  TEST_ASSERT(fan.sent.size() == 1 && fan.is_pairing(), "Accept queues confirm and schedules identity");
+  fan.loop();
+  TEST_ASSERT(fan.sent.size() == 1, "Follow-up delay is nonblocking");
+  fan.elapse(101); fan.loop();
+  TEST_ASSERT(fan.sent.size() == 2, "Identity queued after delay");
+  fan.elapse(101); fan.loop();
+  TEST_ASSERT(fan.sent.size() == 3 && !fan.is_pairing(), "Battery queued and pairing ends");
+  check(fan.sent[2], " I --- 29:205687 --:------ 29:205687 1060 003 00FF01");
+  fan.start_pairing(50); fan.elapse(51); fan.on_message(accept);
+  TEST_ASSERT(!fan.is_pairing() && fan.sent.size() == 3, "Late accept ignored even before loop");
+  fan.start_pairing(); fan.queue_ok = false; fan.on_message(accept);
+  TEST_ASSERT(!fan.is_pairing() && fan.sent.size() == 3, "Queue failure stops handshake");
+  fan.queue_ok = true; fan.start_pairing(); fan.on_message(accept);
+  fan.queue_ok = false; fan.elapse(101); fan.loop();
+  TEST_ASSERT(!fan.is_pairing(), "Follow-up queue failure stops handshake");
+
+}
+
 int main() {
   std::cout << "========================================\n";
   std::cout << "Running Ramses Fan Platform Unit Tests\n";
   std::cout << "========================================\n";
 
+  test_orcon_regression();
   test_fan_rx_status();
   test_fan_rx_31d9_status();
   test_fan_control_tx();

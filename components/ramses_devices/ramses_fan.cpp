@@ -1,4 +1,5 @@
 #include "ramses_fan.h"
+#include "orcon_profile.h"
 #include "esphome/core/defines.h"
 
 #ifdef USE_FAN
@@ -120,8 +121,11 @@ void RamsesFan::save_remote_address() {
 // Component lifecycle
 // ----------------------------------------------------------------
 void RamsesFan::setup() {
-  this->set_supported_preset_modes(
-      {"auto", "low", "medium", "high", "boost", "away"});
+  if (this->profile_vmn_15lf01_)
+    this->set_supported_preset_modes({"auto", "low", "medium", "high"});
+  else
+    this->set_supported_preset_modes(
+        {"auto", "low", "medium", "high", "boost", "away"});
 
   // Ensure a stable remote address exists before we ever transmit
   if (!this->remote_address_.is_valid) {
@@ -161,19 +165,41 @@ void RamsesFan::loop() {
     return;
   }
 
+  if (this->pairing_stage_ != 0) {
+    if (now - this->pairing_stage_time_ < 100)
+      return;
+    auto sender = this->get_effective_sender_address();
+    auto msg = this->pairing_stage_ == 1
+        ? orcon_identity(sender, this->device_address_)
+        : ramses_esp::RamsesMessageBuilder::info().from(sender).addr2(sender)
+              .opcode(0x1060).payload({0x00, 0xFF, 0x01}).build();
+    if (!this->enqueue_message_(msg)) {
+      ESP_LOGW(TAG, "Pairing follow-up queue full; pairing stopped");
+      this->stop_pairing();
+      return;
+    }
+    this->pairing_stage_time_ = now;
+    if (++this->pairing_stage_ > 2) {
+      this->stop_pairing();
+      ESP_LOGI(TAG, "Pairing follow-ups queued; verify operation on the unit");
+    }
+    return;
+  }
+
   // Broadcast 1FC9 Offer every 1000 ms during pairing mode
   if (now - this->last_offer_time_ > 1000) {
     this->last_offer_time_ = now;
-#ifdef USE_ESP_IDF
-    if (this->parent_ != nullptr) {
+    {
       ramses_esp::RamsesAddress sender = this->get_effective_sender_address();
       ramses_esp::RamsesMessage offer =
-          ramses_esp::BindingPayload::encode_offer(sender, this->scheme_);
+          this->scheme_ == ramses_esp::HvacScheme::ORCON
+              ? orcon_offer(sender, this->pairing_offer_broadcast_)
+              : ramses_esp::BindingPayload::encode_offer(sender, this->scheme_);
       ESP_LOGI(TAG, "Broadcasting 1FC9 Pairing Offer from Remote %s...",
                sender.to_string().c_str());
-      this->parent_->send_message(offer);
+      if (!this->enqueue_message_(offer))
+        ESP_LOGW(TAG, "Pairing offer queue full");
     }
-#endif
   }
 }
 
@@ -181,6 +207,13 @@ void RamsesFan::loop() {
 // Pairing control
 // ----------------------------------------------------------------
 void RamsesFan::start_pairing(uint32_t timeout_ms) {
+  if (this->scheme_ == ramses_esp::HvacScheme::ORCON &&
+      (!this->device_address_.is_valid ||
+       this->device_address_ == this->get_effective_sender_address())) {
+    ESP_LOGW(TAG, "Orcon pairing requires a selected unit and a separate remote address");
+    return;
+  }
+  this->pairing_stage_ = 0;
   this->pairing_active_ = true;
   this->pairing_start_time_ = millis();
   this->pairing_timeout_ms_ = timeout_ms;
@@ -194,6 +227,7 @@ void RamsesFan::start_pairing(uint32_t timeout_ms) {
 
 void RamsesFan::stop_pairing() {
   this->pairing_active_ = false;
+  this->pairing_stage_ = 0;
   ESP_LOGI(TAG, "Ventilation pairing mode ended.");
 }
 
@@ -248,37 +282,43 @@ void RamsesFan::handle_message(const ramses_esp::RamsesMessage &msg) {
 
   // Handle 1FC9 Binding Handshake when pairing is active
   if (this->pairing_active_ && opcode == 0x1FC9) {
+    if (millis() - this->pairing_start_time_ >= this->pairing_timeout_ms_) {
+      this->stop_pairing();
+      return;
+    }
+    if (this->pairing_stage_ != 0)
+      return;
     if (msg.type == ramses_esp::RAMSES_MSG_W) {
       ramses_esp::RamsesAddress target =
           ramses_esp::RamsesAddress::from_bytes(msg.addr[1]);
       ramses_esp::RamsesAddress sender = this->get_effective_sender_address();
 
-      if (target == sender) {
+      bool orcon = this->scheme_ == ramses_esp::HvacScheme::ORCON;
+      if (target == sender && (!orcon || orcon_accept(msg, sender, this->device_address_))) {
         ramses_esp::RamsesAddress fan_addr =
             ramses_esp::RamsesAddress::from_bytes(msg.addr[0]);
         ESP_LOGI(TAG,
                  "Received 1FC9 Accept from Fan Unit %s! Confirming pairing...",
                  fan_addr.to_string().c_str());
 
-        // Discover device address if not pre-configured
+        auto confirm = ramses_esp::BindingPayload::encode_confirm(sender, fan_addr);
+        if (!this->enqueue_message_(confirm)) {
+          ESP_LOGW(TAG, "Pairing confirmation queue full; pairing stopped");
+          this->stop_pairing();
+          return;
+        }
         if (!this->device_address_from_yaml_.is_valid) {
           this->device_address_ = fan_addr;
           this->save_device_address();
         }
-        // Persist the remote address used during this pairing
         this->save_remote_address();
-
-#ifdef USE_ESP_IDF
-        if (this->parent_ != nullptr) {
-          ramses_esp::RamsesMessage confirm =
-              ramses_esp::BindingPayload::encode_confirm(sender, fan_addr);
-          this->parent_->send_message(confirm);
+        if (orcon && this->profile_vmn_15lf01_) {
+          this->pairing_stage_ = 1;
+          this->pairing_stage_time_ = millis();
+        } else {
+          this->stop_pairing();
         }
-#endif
-        this->stop_pairing();
-        ESP_LOGI(TAG,
-                 "Pairing successfully completed with Fan Unit %s! Addresses "
-                 "persisted to NVS.",
+        ESP_LOGI(TAG, "Binding accept received from %s; confirmation queued (RF result unverified)",
                  fan_addr.to_string().c_str());
         return;
       }
@@ -360,6 +400,14 @@ void RamsesFan::control(const fan::FanCall &call) {
     }
   }
 
+  if (this->profile_vmn_15lf01_ &&
+      target_mode != ramses_esp::FanPresetMode::LOW &&
+      target_mode != ramses_esp::FanPresetMode::MEDIUM &&
+      target_mode != ramses_esp::FanPresetMode::HIGH &&
+      target_mode != ramses_esp::FanPresetMode::AUTO) {
+    ESP_LOGW(TAG, "VMN-15LF01 supports low, medium, high and auto commands");
+    return;
+  }
   this->set_preset_mode_(ramses_esp::fan_preset_to_string(target_mode));
   this->state = (target_mode != ramses_esp::FanPresetMode::OFF);
   if (target_mode == ramses_esp::FanPresetMode::LOW)
@@ -376,12 +424,24 @@ void RamsesFan::control(const fan::FanCall &call) {
   ramses_esp::RamsesMessage msg = ramses_esp::FanStatePayload::encode_write(
       sender, this->device_address_, target_mode, this->scheme_);
 
-#ifdef USE_ESP_IDF
-  if (this->parent_ != nullptr) {
-    this->parent_->send_message(msg);
+  if (this->profile_vmn_15lf01_)
+    msg = orcon_command(sender, this->device_address_, target_mode, this->command_self_);
+  else if (this->command_self_) {
+    msg.fields &= ~RAMSES_F_ADDR1;
+    msg.fields |= RAMSES_F_ADDR2;
+    sender.to_bytes(msg.addr[2]);
   }
-#endif
+  if (!this->enqueue_message_(msg))
+    ESP_LOGW(TAG, "Fan command queue full");
   this->publish_state();
+}
+
+bool RamsesFan::enqueue_message_(const ramses_esp::RamsesMessage &msg) {
+#ifdef USE_ESP_IDF
+  return this->parent_ != nullptr && this->parent_->send_message(msg);
+#else
+  return false;
+#endif
 }
 
 } // namespace ramses_devices

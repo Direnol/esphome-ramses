@@ -1,3 +1,5 @@
+import re
+
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import button, fan
@@ -37,7 +39,34 @@ HVAC_SCHEMES = {
 }
 
 
-CONFIG_SCHEMA = (
+def validate_address(value):
+    value = cv.string(value)
+    if not re.fullmatch(r"[0-9]{2}:[0-9]{6}", value):
+        raise cv.Invalid("Expected a RAMSES address TT:IIIIII")
+    kind, number = map(int, value.split(":"))
+    if kind > 63 or number > 262143 or value == "63:262142":
+        raise cv.Invalid("Expected a unicast RAMSES address")
+    return value
+
+
+def validate_orcon(config):
+    options = ("pairing_offer", "profile", "command_addressing")
+    if any(key in config for key in options) and config[CONF_SCHEME] != "orcon":
+        raise cv.Invalid("Orcon options require scheme: orcon")
+    if config[CONF_SCHEME] == "orcon":
+        for key in (CONF_DEVICE_ADDRESS, CONF_RAMSES_ADDRESS,
+                    CONF_FAKE_REMOTE_ADDRESS, CONF_REMOTE_ADDRESS):
+            if key in config:
+                validate_address(config[key])
+    if any(key in config for key in options):
+        device = config.get(CONF_DEVICE_ADDRESS) or config.get(CONF_RAMSES_ADDRESS)
+        remote = config.get(CONF_FAKE_REMOTE_ADDRESS) or config.get(CONF_REMOTE_ADDRESS)
+        if not device or not remote or device == remote:
+            raise cv.Invalid("Orcon options require separate device_address and remote_address")
+    return config
+
+
+CONFIG_SCHEMA = cv.All(
     fan.fan_schema(RamsesFan)
     .extend(
         {
@@ -49,6 +78,9 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_SCHEME, default="orcon"): cv.enum(
                 HVAC_SCHEMES, lower=True
             ),
+            cv.Optional("pairing_offer"): cv.one_of("broadcast", "self", lower=True),
+            cv.Optional("profile"): cv.one_of("vmn_15lf01", "none", lower=True),
+            cv.Optional("command_addressing"): cv.one_of("direct", "self", lower=True),
             cv.Optional(CONF_PAIRING_BUTTON): button.button_schema(
                 RamsesFanPairingButton,
             ),
@@ -57,7 +89,8 @@ CONFIG_SCHEMA = (
             ): cv.positive_time_period_milliseconds,
         }
     )
-    .extend(cv.COMPONENT_SCHEMA)
+    .extend(cv.COMPONENT_SCHEMA),
+    validate_orcon,
 )
 
 
@@ -81,6 +114,13 @@ async def to_code(config):
 
     if CONF_SCHEME in config:
         cg.add(var.set_scheme(config[CONF_SCHEME]))
+
+    if "pairing_offer" in config:
+        cg.add(var.set_pairing_offer_broadcast(config["pairing_offer"] == "broadcast"))
+    if "profile" in config:
+        cg.add(var.set_profile_vmn_15lf01(config["profile"] == "vmn_15lf01"))
+    if "command_addressing" in config:
+        cg.add(var.set_command_self(config["command_addressing"] == "self"))
 
     if CONF_PAIRING_BUTTON in config:
         timeout_ms = config[CONF_PAIRING_TIMEOUT]
