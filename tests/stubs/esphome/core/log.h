@@ -34,3 +34,7 @@
     printf("\n");                                                              \
   } while (0)
 #endif
+
+#ifndef ESP_LOGV
+#define ESP_LOGV(tag, ...) ESP_LOGD(tag, __VA_ARGS__)
+#endif

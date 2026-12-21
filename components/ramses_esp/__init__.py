@@ -42,6 +42,9 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Required(CONF_MISO_PIN): pins.gpio_input_pin_schema,
         cv.Required(CONF_GDO0_PIN): pins.gpio_input_pin_schema,
         cv.Optional(CONF_GDO2_PIN): pins.gpio_output_pin_schema,
+        cv.Optional("frequency_offset_hz", default=0): cv.int_range(min=-1000000, max=1000000),
+        cv.Optional("radio_spi_hz", default=10000000): cv.int_range(min=100000, max=10000000),
+        cv.Optional("verify_radio", default=False): cv.boolean,
         cv.Optional(CONF_UART_NUM, default=1): cv.int_range(min=0, max=2),
         cv.Optional(CONF_PORT, default=6638): cv.port,
         cv.Optional(CONF_GATEWAY_ADDRESS, default="18:000730"): cv.string,
@@ -77,6 +80,9 @@ async def to_code(config):
         gdo2 = await cg.gpio_pin_expression(config[CONF_GDO2_PIN])
         cg.add(var.set_gdo2_pin(gdo2))
 
+    cg.add(var.set_frequency_offset_hz(config["frequency_offset_hz"]))
+    cg.add(var.set_radio_spi_hz(config["radio_spi_hz"]))
+    cg.add(var.set_verify_radio(config["verify_radio"]))
     cg.add(var.set_uart_num(config[CONF_UART_NUM]))
     cg.add(var.set_port(config[CONF_PORT]))
     cg.add(var.set_gateway_address(config[CONF_GATEWAY_ADDRESS]))

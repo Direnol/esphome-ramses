@@ -23,6 +23,10 @@ class CC1101Driver {
 public:
   CC1101Driver() = default;
 
+  void set_frequency_offset_hz(int32_t value) { frequency_offset_hz_ = value; }
+  void set_radio_spi_hz(uint32_t value) { radio_spi_hz_ = value; }
+  void set_verify_radio(bool value) { verify_radio_ = value; }
+
   bool init(spi_host_device_t host, gpio_num_t sck, gpio_num_t mosi,
             gpio_num_t miso, gpio_num_t cs);
 
@@ -43,6 +47,9 @@ public:
   void apply_custom_tx_config(const CustomTxConfig &cfg);
 
 protected:
+  int32_t frequency_offset_hz_{0};
+  uint32_t radio_spi_hz_{10000000};
+  bool verify_radio_{false};
   void spi_reset();
   bool spi_write_bytes(uint8_t *status, const uint8_t *data, size_t len);
   bool spi_read_bytes(uint8_t *rx_data, const uint8_t *tx_data, size_t len);

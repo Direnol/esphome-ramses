@@ -143,3 +143,14 @@ add_test(NAME ParserCorpusTest COMMAND test_parser_corpus "${CMAKE_CURRENT_SOURC
 add_test(NAME DiscoveryTest COMMAND test_discovery)
 add_test(NAME NvsStorageTest COMMAND test_nvs_storage)
 add_test(NAME PollerTest COMMAND test_poller)
+
+add_executable(test_radio_spi
+    test_radio_spi.cpp
+    ../components/ramses_esp/cc1101_driver.cpp
+)
+target_include_directories(test_radio_spi BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/radio_stubs)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(test_radio_spi PRIVATE -fsanitize=address -fno-omit-frame-pointer)
+    target_link_options(test_radio_spi PRIVATE -fsanitize=address)
+endif()
+add_test(NAME RadioSpiTest COMMAND test_radio_spi)

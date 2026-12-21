@@ -42,6 +42,9 @@ public:
   void set_uart_num(uint8_t uart_num) {
     this->uart_num_ = static_cast<uart_port_t>(uart_num);
   }
+  void set_frequency_offset_hz(int32_t value) { cc1101_.set_frequency_offset_hz(value); }
+  void set_radio_spi_hz(uint32_t value) { cc1101_.set_radio_spi_hz(value); }
+  void set_verify_radio(bool value) { cc1101_.set_verify_radio(value); }
   void set_port(uint16_t port) { this->port_ = port; }
   void set_gateway_address(const std::string &addr) {
     RamsesAddress parsed = RamsesAddress::from_string(addr);

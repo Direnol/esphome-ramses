@@ -1,4 +1,5 @@
 #include "cc1101_driver.h"
+#include "radio_frequency.h"
 #include "esp_rom_sys.h"
 #include "esphome/core/log.h"
 #include <cmath>
@@ -96,7 +97,7 @@ bool CC1101Driver::init(spi_host_device_t host, gpio_num_t sck, gpio_num_t mosi,
 
   spi_device_interface_config_t devcfg = {
       .mode = 0,
-      .clock_speed_hz = 10000000, // 10 MHz
+      .clock_speed_hz = static_cast<int>(this->radio_spi_hz_),
       .spics_io_num = this->cs_pin_,
       .flags = SPI_DEVICE_NO_DUMMY,
       .queue_size = 7,
@@ -139,30 +140,34 @@ void CC1101Driver::spi_reset() {
 
 bool CC1101Driver::spi_write_bytes(uint8_t *status, const uint8_t *data,
                                    size_t len) {
-  if (len == 0 || this->spi_handle_ == nullptr)
-    return false;
-  spi_transaction_t t = {
-      .length = len * 8,
-      .tx_buffer = data,
-      .rx_buffer = status,
-  };
-  return spi_device_transmit(this->spi_handle_, &t) == ESP_OK;
+  // The caller only receives the first status byte, regardless of TX length.
+  std::vector<uint8_t> rx(len);
+  bool ok = this->spi_read_bytes(rx.data(), data, len);
+  if (status != nullptr)
+    *status = ok ? rx[0] : 0;
+  return ok;
 }
 
 bool CC1101Driver::spi_read_bytes(uint8_t *rx_data, const uint8_t *tx_data,
                                   size_t len) {
   if (len == 0 || this->spi_handle_ == nullptr)
     return false;
-  spi_transaction_t t = {
-      .length = len * 8,
-      .tx_buffer = tx_data,
-      .rx_buffer = rx_data,
-  };
-  return spi_device_transmit(this->spi_handle_, &t) == ESP_OK;
+  // ESP-IDF DMA may write rounded-up words. Keep both buffers aligned and
+  // padded, while the actual wire transaction remains exactly len bytes.
+  std::vector<uint32_t> tx((len + 3) / 4, 0), rx((len + 3) / 4, 0);
+  memcpy(tx.data(), tx_data, len);
+  spi_transaction_t t = {};
+  t.length = len * 8;
+  t.tx_buffer = tx.data();
+  t.rx_buffer = rx.data();
+  if (spi_device_transmit(this->spi_handle_, &t) != ESP_OK)
+    return false;
+  memcpy(rx_data, rx.data(), len);
+  return true;
 }
 
 uint8_t CC1101Driver::read_reg(uint8_t addr) {
-  uint8_t tx[2] = {static_cast<uint8_t>(addr | CC_READ), 0};
+  uint8_t tx[2] = {static_cast<uint8_t>(addr | CC_READ | (addr >= 0x30 ? CC_BURST : 0)), 0};
   uint8_t rx[2] = {0, 0};
   this->spi_read_bytes(rx, tx, 2);
   return rx[1];
@@ -248,6 +253,21 @@ void CC1101Driver::apply_ramses_config() {
   this->enter_idle_mode();
   for (uint8_t i = 0; i < CC_PARAM_MAX; i++) {
     this->write_reg(i, CC_RAMSES_CFG[i]);
+  }
+  uint32_t freq = ramses_frequency_word(this->frequency_offset_hz_);
+  this->write_reg(CC_FREQ2, (freq >> 16) & 0xFF);
+  this->write_reg(CC_FREQ1, (freq >> 8) & 0xFF);
+  this->write_reg(CC_FREQ0, freq & 0xFF);
+  if (this->verify_radio_) {
+    uint32_t actual = (uint32_t(this->read_reg(CC_FREQ2)) << 16) |
+                      (uint32_t(this->read_reg(CC_FREQ1)) << 8) |
+                      this->read_reg(CC_FREQ0);
+    uint8_t modem = this->read_reg(CC_MDMCFG2);
+    ESP_LOGI(TAG, "RAMSES offset=%ld Hz SPI=%lu Hz FREQ=%06lX expected=%06lX MDMCFG2=%02X expected=10",
+             (long)this->frequency_offset_hz_, (unsigned long)this->radio_spi_hz_,
+             (unsigned long)actual, (unsigned long)freq, modem);
+    if (actual != freq || modem != 0x10)
+      ESP_LOGW(TAG, "RAMSES radio verification failed; check SPI wiring and supply");
   }
   // TX Fifo Threshold 17
   this->write_reg(CC_FIFOTHR, (CC_RAMSES_CFG[CC_FIFOTHR] & 0xF0) + 11);
