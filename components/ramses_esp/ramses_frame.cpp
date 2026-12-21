@@ -320,6 +320,7 @@ void RamsesFrameHandler::handle_rx_done() {
 #endif
   if (this->cc1101_ != nullptr) {
     this->current_msg_.rssi = this->cc1101_->read_rssi();
+    this->current_msg_.rx_fields |= RAMSES_F_RSSI;
   }
 
   // Generate ISO timestamp

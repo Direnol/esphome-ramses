@@ -255,7 +255,12 @@ bool RamsesMessage::from_hgi80(const std::string &line) {
   // If there is an RSSI token before the verb
   if (verb_idx > 0) {
     if (tokens[0] != "---" && tokens[0] != "..." && tokens[0] != "???") {
-      this->rssi = std::strtoul(tokens[0].c_str(), nullptr, 10);
+      char *end = nullptr;
+      auto raw = std::strtoul(tokens[0].c_str(), &end, 10);
+      if (end != tokens[0].c_str() && *end == '\0' && raw <= 255) {
+        this->rssi = raw;
+        this->rx_fields |= RAMSES_F_RSSI;
+      }
     }
   }
 
