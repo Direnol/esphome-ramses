@@ -1,0 +1,14 @@
+# No native API or RX diagnostic events are required for these controls.
+packages:
+  telemetry: !include orcon-passive.yaml
+esphome:
+  name: orcon-controls-minimal
+ramses_devices:
+  orcon:
+    - ramses_esp_id: radio
+      device_address: "32:136559"
+      remote_address: "29:205687"
+      mode:
+        name: "Orcon Mode"
+      last_command:
+        name: "Orcon Last Command"

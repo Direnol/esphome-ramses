@@ -217,6 +217,11 @@ public:
       if (status || code == 0x1298 || code == 0x12A0 || code == 0x31E0) {
         last_passive_rx = "#" + std::to_string(++rx_counter) + " " +
                           source.to_string() + " " + orcon_hex(msg.opcode, 2);
+        if (status) {
+          auto mode = orcon_mode_state(msg);
+          if (mode.mode >= 0)
+            last_passive_rx += " mode=" + orcon_mode_name(mode.mode);
+        }
         const char *names[] = {"CO2 ppm",      "extract %",  "outdoor %",
                                "exhaust C",    "supply C",   "extract C",
                                "outdoor C",    "bypass %",   "exhaust %",

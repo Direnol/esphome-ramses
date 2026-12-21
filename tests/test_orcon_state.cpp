@@ -169,4 +169,5 @@ int main() {
   assert(initial.actual.mode == -1);
   initial.receive(short_status, 2);
   assert(initial.actual.mode == 2);
+  assert(initial.last_passive_rx.find("mode=2") != std::string::npos);
 }
