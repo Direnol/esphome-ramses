@@ -171,3 +171,11 @@ add_executable(test_hrc_polling
     ../components/ramses_esp/ramses_poller.cpp
 )
 add_test(NAME HrcPollingTest COMMAND test_hrc_polling)
+
+add_executable(test_orcon_state
+    test_orcon_state.cpp
+    ../components/ramses_esp/ramses_message.cpp
+    ../components/ramses_esp/ramses_codec.cpp
+    ../components/ramses_esp/ramses_decoder.cpp
+)
+add_test(NAME OrconStateTest COMMAND test_orcon_state)
