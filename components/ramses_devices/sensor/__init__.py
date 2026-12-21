@@ -1,15 +1,26 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
-from esphome.components import sensor
+import esphome.final_validate as fv
+from esphome.components import binary_sensor, sensor, text_sensor
 
 from .. import (
     CONF_DEVICE_ADDRESS,
     CONF_RAMSES_ESP_ID,
     RamsesEntityBase,
+    RamsesESPComponent,
     ramses_devices_ns,
 )
 
-AUTO_LOAD = ["ramses_esp", "ramses_devices"]
+
+def AUTO_LOAD(config):
+    components = ["ramses_esp", "ramses_devices"]
+    if config and "radio_link" in config:
+        components.append("binary_sensor")
+    if config and "poll_status" in config:
+        components.append("text_sensor")
+    return components
+
+
 DEPENDENCIES = ["ramses_esp"]
 
 RamsesSensor = ramses_devices_ns.class_(
@@ -86,7 +97,9 @@ async def legacy_to_code(config):
         cg.add(var.set_relay_index(config[CONF_RELAY_INDEX]))
 
 
-RamsesTelemetry = ramses_devices_ns.class_("RamsesTelemetry", cg.Component, RamsesEntityBase)
+RamsesTelemetry = ramses_devices_ns.class_(
+    "RamsesTelemetry", cg.Component, RamsesEntityBase
+)
 # Order matches OrconField. Units are intentionally absent for uncalibrated raw values.
 TELEMETRY_FIELDS = {
     "co2": ("ppm", 0, "carbon_dioxide"),
@@ -111,6 +124,7 @@ TELEMETRY_FIELDS = {
 
 def physical_address(value):
     import re
+
     value = cv.string(value)
     if not re.fullmatch(r"[0-9]{2}:[0-9]{6}", value):
         raise cv.Invalid("Expected TT:NNNNNN")
@@ -120,28 +134,85 @@ def physical_address(value):
     return value
 
 
-GROUP_SCHEMA = cv.Schema({
-    cv.GenerateID(): cv.declare_id(RamsesTelemetry),
-    cv.Required(CONF_RAMSES_ESP_ID): cv.use_id(cg.Component),
-    cv.Required(CONF_DEVICE_ADDRESS): physical_address,
-    cv.Optional("unit"): physical_address,
-    cv.Optional("local_address"): physical_address,
-    cv.Optional("accept_rp", default=False): cv.boolean,
-    cv.Optional("passive_only", default=True): cv.boolean,
-    cv.Optional("stale_after", default="10min"): cv.All(
-        cv.positive_time_period_milliseconds, cv.Range(max=cv.TimePeriod(milliseconds=2147483647))),
-    **{cv.Optional(key): sensor.sensor_schema(
-        accuracy_decimals=accuracy, state_class="measurement",
-        **({"unit_of_measurement": unit} if unit else {}),
-        **({"device_class": device_class} if device_class else {}))
-       for key, (unit, accuracy, device_class) in TELEMETRY_FIELDS.items()},
-}).extend(cv.COMPONENT_SCHEMA)
+def bounded_duration(value):
+    value = cv.positive_time_period_milliseconds(value)
+    if not 1 <= value.total_milliseconds <= 2147483647:
+        raise cv.Invalid("Duration must be between 1ms and 2147483647ms")
+    return value
+
+
+POLL_SCHEMA = cv.Schema(
+    {
+        cv.Required("source"): physical_address,
+        cv.Optional("interval", default="60s"): bounded_duration,
+        cv.Optional("timeout", default="10s"): bounded_duration,
+        cv.Optional("startup_delay", default="10s"): bounded_duration,
+    }
+)
+
+
+GROUP_SCHEMA = cv.Schema(
+    {
+        cv.GenerateID(): cv.declare_id(RamsesTelemetry),
+        cv.Required(CONF_RAMSES_ESP_ID): cv.use_id(RamsesESPComponent),
+        cv.Required(CONF_DEVICE_ADDRESS): physical_address,
+        cv.Optional("unit"): physical_address,
+        cv.Optional("local_address"): physical_address,
+        cv.Optional("accept_rp", default=False): cv.boolean,
+        cv.Optional("passive_only"): cv.boolean,
+        cv.Optional("poll"): POLL_SCHEMA,
+        cv.Optional("radio_link"): binary_sensor.binary_sensor_schema(
+            device_class="connectivity", entity_category="diagnostic"
+        ),
+        cv.Optional("link_timeout", default="5min"): bounded_duration,
+        cv.Optional("poll_status"): text_sensor.text_sensor_schema(
+            entity_category="diagnostic"
+        ),
+        cv.Optional("stale_after", default="10min"): cv.All(
+            cv.positive_time_period_milliseconds,
+            cv.Range(max=cv.TimePeriod(milliseconds=2147483647)),
+        ),
+        **{
+            cv.Optional(key): sensor.sensor_schema(
+                accuracy_decimals=accuracy,
+                state_class="measurement",
+                **({"unit_of_measurement": unit} if unit else {}),
+                **({"device_class": device_class} if device_class else {}),
+            )
+            for key, (unit, accuracy, device_class) in TELEMETRY_FIELDS.items()
+        },
+    }
+).extend(cv.COMPONENT_SCHEMA)
 
 
 def validate_group(config):
+    explicit_accept_rp = config.get("accept_rp")
     config = GROUP_SCHEMA(config)
-    if not config["passive_only"]:
-        raise cv.Invalid("Grouped telemetry currently supports passive_only: true")
+    config.setdefault("passive_only", "poll" not in config)
+    if not config["passive_only"] and "poll" not in config:
+        raise cv.Invalid("passive_only: false requires an explicit poll block")
+    if "poll" in config:
+        if config["passive_only"]:
+            raise cv.Invalid("passive_only cannot be combined with poll")
+        poll = config["poll"]
+        if poll["interval"].total_milliseconds < 1000:
+            raise cv.Invalid("poll.interval must be at least 1s")
+        if poll["timeout"] > poll["interval"]:
+            raise cv.Invalid("poll.timeout must not exceed poll.interval")
+        if poll["source"] == config[CONF_DEVICE_ADDRESS]:
+            raise cv.Invalid("poll.source must be a separate local address")
+        if "local_address" in config and config["local_address"] != poll["source"]:
+            raise cv.Invalid("local_address must match poll.source")
+        if explicit_accept_rp is False:
+            raise cv.Invalid("poll requires accept_rp: true")
+        config["local_address"] = poll["source"]
+        config["accept_rp"] = True
+    if ("poll" in config or "radio_link" in config) and not config[
+        CONF_DEVICE_ADDRESS
+    ].startswith("32:"):
+        raise cv.Invalid("HRC poll and radio_link require a class 32 unit")
+    if "poll_status" in config and "poll" not in config:
+        raise cv.Invalid("poll_status requires poll")
     if config["accept_rp"] and "local_address" not in config:
         raise cv.Invalid("accept_rp requires local_address")
     return config
@@ -154,6 +225,31 @@ def config_schema(config):
 CONFIG_SCHEMA = config_schema
 
 
+def final_validate(config):
+    if CONF_TYPE in config:
+        return config
+    key = (str(config[CONF_RAMSES_ESP_ID]), config[CONF_DEVICE_ADDRESS])
+    groups = [
+        entry
+        for entry in fv.full_config.get().get("sensor", [])
+        if entry.get("platform") == "ramses_devices"
+        and CONF_TYPE not in entry
+        and (str(entry.get(CONF_RAMSES_ESP_ID)), entry.get(CONF_DEVICE_ADDRESS)) == key
+    ]
+    active = [entry for entry in groups if "poll" in entry]
+    if active:
+        if any(entry["passive_only"] for entry in groups):
+            raise cv.Invalid(
+                "The same hub/device cannot be passive_only and actively polled"
+            )
+        if any(entry["poll"] != active[0]["poll"] for entry in active):
+            raise cv.Invalid("Conflicting poll settings for the same hub/device")
+    return config
+
+
+FINAL_VALIDATE_SCHEMA = final_validate
+
+
 async def to_code(config):
     if CONF_TYPE in config:
         return await legacy_to_code(config)
@@ -164,6 +260,22 @@ async def to_code(config):
     cg.add(var.set_device_address(config[CONF_DEVICE_ADDRESS]))
     cg.add(var.set_stale_after(config["stale_after"].total_milliseconds))
     cg.add(var.set_accept_rp(config["accept_rp"]))
+    cg.add(var.set_link_timeout(config["link_timeout"].total_milliseconds))
+    if "poll" in config:
+        poll = config["poll"]
+        cg.add(
+            var.set_poll(
+                poll["interval"].total_milliseconds,
+                poll["timeout"].total_milliseconds,
+                poll["startup_delay"].total_milliseconds,
+            )
+        )
+    if "radio_link" in config:
+        entity = await binary_sensor.new_binary_sensor(config["radio_link"])
+        cg.add(var.set_radio_link(entity))
+    if "poll_status" in config:
+        entity = await text_sensor.new_text_sensor(config["poll_status"])
+        cg.add(var.set_poll_status(entity))
     if "unit" in config:
         cg.add(var.set_unit(config["unit"]))
     if "local_address" in config:

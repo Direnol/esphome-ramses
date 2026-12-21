@@ -1,0 +1,97 @@
+esphome:
+  name: orcon-polling
+esp32:
+  board: esp32doit-devkit-v1
+  framework:
+    type: esp-idf
+logger:
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [ramses_esp, ramses_devices]
+ramses_esp:
+  id: radio
+  sck_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+  cs_pin: GPIO25
+  gdo0_pin: GPIO27
+  gdo2_pin: GPIO26
+  uart_num: 1
+  radio_spi_hz: 4000000
+  frequency_offset_hz: 62000
+  verify_radio: true
+sensor:
+  - platform: ramses_devices
+    ramses_esp_id: radio
+    device_address: "32:136559"
+    poll:
+      source: "29:205687"
+      startup_delay: 10s
+      interval: 60s
+      timeout: 10s
+    link_timeout: 5min
+    radio_link:
+      name: "Orcon Radio Link"
+    poll_status:
+      name: "Orcon Last Poll"
+    stale_after: 5min
+    co2:
+      name: "Orcon CO2"
+    extract_humidity:
+      name: "Orcon Extract Humidity"
+    outdoor_humidity:
+      name: "Orcon Outdoor Humidity"
+    exhaust_temperature:
+      name: "Orcon Exhaust Temperature"
+    supply_temperature:
+      name: "Orcon Supply Temperature"
+    extract_temperature:
+      name: "Orcon Extract Temperature"
+    outdoor_temperature:
+      name: "Orcon Outdoor Temperature"
+    bypass_position:
+      name: "Orcon Bypass Position"
+    exhaust_fan_speed:
+      name: "Orcon Exhaust Fan Speed"
+    supply_fan_speed:
+      name: "Orcon Supply Fan Speed"
+    timer_remaining:
+      name: "Orcon Timer Remaining"
+    supply_airflow:
+      name: "Orcon Supply Airflow"
+    exhaust_airflow:
+      name: "Orcon Exhaust Airflow"
+  - platform: ramses_devices
+    ramses_esp_id: radio
+    device_address: "37:021756"
+    unit: "32:136559"
+    passive_only: true
+    stale_after: 10min
+    co2:
+      name: "Orcon Bedroom CO2"
+    demand_raw:
+      name: "Orcon Bedroom 31E0 Byte 6"
+    rx_raw:
+      name: "Orcon Bedroom RX Raw"
+    last_button_code:
+      name: "Orcon Bedroom Last Button Code"
+    humidity:
+      name: "Orcon Bedroom Humidity"
+  - platform: ramses_devices
+    ramses_esp_id: radio
+    device_address: "37:021761"
+    unit: "32:136559"
+    passive_only: true
+    stale_after: 10min
+    co2:
+      name: "Orcon Living Room CO2"
+    demand_raw:
+      name: "Orcon Living Room 31E0 Byte 6"
+    rx_raw:
+      name: "Orcon Living Room RX Raw"
+    last_button_code:
+      name: "Orcon Living Room Last Button Code"
+    humidity:
+      name: "Orcon Living Room Humidity"

@@ -1,0 +1,10 @@
+# Native Home Assistant entities. Replace Wi-Fi placeholders before use.
+packages:
+  telemetry: !include orcon-polling.yaml
+esphome:
+  name: orcon-polling-api
+wifi:
+  ssid: "replace-with-wifi-ssid"
+  password: "replace-with-wifi-password"
+api:
+  reboot_timeout: 0s

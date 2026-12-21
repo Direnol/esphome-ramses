@@ -49,4 +49,60 @@ int main() {
   assert(!decode_orcon(missing).present[size_t(OrconField::RX_RAW)]);
   hrc.payload[5] = 201; values = decode_orcon(hrc); assert(std::isnan(values.values[size_t(OrconField::EXTRACT_HUMIDITY)]));
   check(OrconField::SUPPLY_TEMPERATURE, 23.70);
+  Telemetry hrc_telemetry;
+  esphome::binary_sensor::BinarySensor link;
+  esphome::sensor::Sensor supply;
+  hrc_telemetry.set_device_address("32:136559");
+  hrc_telemetry.set_local_address("29:205687");
+  hrc_telemetry.set_accept_rp(true);
+  hrc_telemetry.set_link_timeout(500);
+  hrc_telemetry.set_stale_after(100);
+  hrc_telemetry.set_radio_link(&link);
+  hrc_telemetry.set_field(size_t(OrconField::SUPPLY_TEMPERATURE), &supply);
+  hrc_telemetry.setup();
+  assert(link.has_state() && !link.state);
+  hrc_telemetry.on_message(hrc);
+  assert(link.state);
+  hrc_telemetry.now = 101;
+  hrc_telemetry.loop();
+  assert(std::isnan(supply.state) &&
+         link.state); // Numeric freshness is independent.
+  hrc_telemetry.now = 499;
+  hrc_telemetry.on_message(room);
+  hrc_telemetry.now = 500;
+  hrc_telemetry.loop();
+  assert(!link.state);
+  auto bad_status = rp;
+  bad_status.payload[0] = 1;
+  hrc_telemetry.on_message(bad_status);
+  assert(!link.state);
+  bad_status = rp;
+  RamsesAddress::from_string("18:000730").to_bytes(bad_status.addr[1]);
+  hrc_telemetry.on_message(bad_status);
+  assert(!link.state);
+  hrc_telemetry.on_message(rp);
+  assert(link.state && !std::isnan(supply.state));
+  auto short_status =
+      parse("056  I --- 32:136559 --:------ 32:136559 31D9 003 000002");
+  hrc_telemetry.now = 900;
+  hrc_telemetry.on_message(short_status);
+  hrc_telemetry.now = 1000;
+  hrc_telemetry.loop();
+  assert(link.state);
+  hrc_telemetry.now = 1400;
+  hrc_telemetry.loop();
+  assert(!link.state);
+  auto long_status = parse("056  I --- 32:136559 --:------ 32:136559 31D9 017 "
+                           "0000020000000000000000000000000000");
+  hrc_telemetry.on_message(long_status);
+  assert(link.state);
+  // Unsigned subtraction keeps liveness expiry correct across millis() wrap.
+  hrc_telemetry.now = UINT32_MAX - 100;
+  hrc_telemetry.on_message(rp);
+  hrc_telemetry.now = 398;
+  hrc_telemetry.loop();
+  assert(link.state);
+  hrc_telemetry.now = 399;
+  hrc_telemetry.loop();
+  assert(!link.state);
 }
