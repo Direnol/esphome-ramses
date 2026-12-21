@@ -12,6 +12,8 @@ This component suite brings complete, standalone RAMSES II device support direct
 > [!TIP]
 > **New to ESPHome or RAMSES II?** Check out the step-by-step [Beginner's Tutorial](TUTORIAL.md) for a walkthrough on discovering your devices, setting up Home Assistant, and pairing ventilation remotes.
 
+See [CC1101 and Orcon troubleshooting](docs/orcon-troubleshooting.md) for radio calibration, explicit pairing options and an ESP32 DevKit V1 YAML example.
+
 ---
 
 ## Core Components

@@ -1,0 +1,37 @@
+esphome:
+  name: ramses-orcon
+esp32:
+  board: esp32doit-devkit-v1
+  framework:
+    type: esp-idf
+logger:
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [ramses_esp, ramses_devices]
+ramses_esp:
+  id: radio
+  sck_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+  cs_pin: GPIO25
+  gdo0_pin: GPIO27
+  gdo2_pin: GPIO26
+  uart_num: 1
+  radio_spi_hz: 4000000
+  frequency_offset_hz: 62000
+  verify_radio: true
+fan:
+  - platform: ramses_devices
+    name: Ventilation
+    ramses_esp_id: radio
+    scheme: orcon
+    device_address: "32:123456" # Replace with the selected unit
+    remote_address: "29:123457" # Reserve a separate virtual remote ID
+    pairing_offer: broadcast
+    profile: vmn_15lf01
+    command_addressing: direct
+    pairing_button:
+      name: Pair virtual remote
+    pairing_timeout: 30s
