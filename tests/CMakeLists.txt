@@ -162,3 +162,12 @@ add_executable(test_orcon_telemetry
     ../components/ramses_esp/ramses_decoder.cpp
 )
 add_test(NAME OrconTelemetryTest COMMAND test_orcon_telemetry)
+
+add_executable(test_hrc_polling
+    test_hrc_polling.cpp
+    ../components/ramses_esp/ramses_message.cpp
+    ../components/ramses_esp/ramses_codec.cpp
+    ../components/ramses_esp/ramses_decoder.cpp
+    ../components/ramses_esp/ramses_poller.cpp
+)
+add_test(NAME HrcPollingTest COMMAND test_hrc_polling)

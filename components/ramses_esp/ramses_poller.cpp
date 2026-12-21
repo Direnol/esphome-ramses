@@ -1,9 +1,65 @@
 #include "ramses_poller.h"
+#include "ramses_hrc.h"
 #include <algorithm>
 #include <cstring>
 
 namespace esphome {
 namespace ramses_esp {
+
+const char *hrc_poll_result_to_string(HrcPollResult result) {
+  switch (result) {
+  case HrcPollResult::IDLE:
+    return "idle";
+  case HrcPollResult::WAITING:
+    return "waiting";
+  case HrcPollResult::REPLY:
+    return "received_rp";
+  case HrcPollResult::ONLY_I:
+    return "received_only_i";
+  case HrcPollResult::TIMEOUT:
+    return "timeout";
+  case HrcPollResult::QUEUE_UNAVAILABLE:
+    return "queue_unavailable";
+  }
+  return "idle";
+}
+
+bool RamsesPoller::register_hrc_poll(const RamsesAddress &unit,
+                                     const RamsesAddress &source,
+                                     uint32_t interval_ms, uint32_t timeout_ms,
+                                     uint32_t startup_delay_ms,
+                                     uint64_t now_ms) {
+  if (!unit.is_valid || !source.is_valid || unit == source ||
+      unit.dev_class != 32 || source.dev_class == 63 || interval_ms == 0 ||
+      timeout_ms == 0 || timeout_ms > interval_ms)
+    return false;
+  auto it = hrc_tasks_.find(unit);
+  if (it != hrc_tasks_.end())
+    return it->second.source == source &&
+           it->second.interval_ms == interval_ms &&
+           it->second.timeout_ms == timeout_ms &&
+           it->second.startup_delay_ms == startup_delay_ms;
+  HrcPollingTask task;
+  task.source = source;
+  task.interval_ms = interval_ms;
+  task.timeout_ms = timeout_ms;
+  task.startup_delay_ms = startup_delay_ms;
+  task.next_due_ms = now_ms + startup_delay_ms;
+  hrc_tasks_.emplace(unit, task);
+  for (auto legacy = tasks_.begin(); legacy != tasks_.end();) {
+    if (legacy->first.device_addr == unit)
+      legacy = tasks_.erase(legacy);
+    else
+      ++legacy;
+  }
+  return true;
+}
+
+const HrcPollingTask *
+RamsesPoller::get_hrc_poll(const RamsesAddress &unit) const {
+  auto it = hrc_tasks_.find(unit);
+  return it == hrc_tasks_.end() ? nullptr : &it->second;
+}
 
 RamsesPoller::DesiredTaskSpec
 RamsesPoller::make_simple_spec(const RamsesAddress &addr, uint16_t opcode,
@@ -211,6 +267,24 @@ const PolledDevice *RamsesPoller::get_device(const RamsesAddress &addr) const {
 }
 
 void RamsesPoller::on_message(const RamsesMessage &msg, uint64_t now_ms) {
+  for (auto &[unit, task] : hrc_tasks_) {
+    if (!task.waiting)
+      continue;
+    if (now_ms - task.sent_ms >= task.timeout_ms) {
+      task.waiting = false;
+      task.result = task.saw_i ? HrcPollResult::ONLY_I : HrcPollResult::TIMEOUT;
+      continue;
+    }
+    if (msg.opcode[0] != 0x31 || msg.opcode[1] != 0xDA ||
+        !hrc_status_matches(msg, unit, task.source))
+      continue;
+    if (msg.type == RAMSES_MSG_RP) {
+      task.waiting = false;
+      task.result = HrcPollResult::REPLY;
+    } else {
+      task.saw_i = true;
+    }
+  }
   if (!(msg.fields & RAMSES_F_ADDR0))
     return;
 
@@ -351,7 +425,8 @@ void RamsesPoller::collect_desired_tasks(
 void RamsesPoller::refresh_device_tasks(const PolledDevice &dev,
                                         uint64_t now_ms) {
   std::vector<DesiredTaskSpec> desired;
-  this->collect_desired_tasks(dev, desired);
+  if (hrc_tasks_.find(dev.address) == hrc_tasks_.end())
+    this->collect_desired_tasks(dev, desired);
 
   // Prune any existing tasks for this device that are no longer desired.
   for (auto it = this->tasks_.begin(); it != this->tasks_.end();) {
@@ -469,7 +544,15 @@ RamsesMessage RamsesPoller::build_poll_message(const PollingTask &task) const {
       .build();
 }
 
-size_t RamsesPoller::tick(uint64_t now_ms, const SendCallback &send_fn) {
+size_t RamsesPoller::tick(uint64_t now_ms, const SendCallback &send_fn,
+                          bool pairing_active) {
+  // Timeouts continue during pauses; no catch-up burst is scheduled afterwards.
+  for (auto &[unit, task] : hrc_tasks_) {
+    if (task.waiting && now_ms - task.sent_ms >= task.timeout_ms) {
+      task.waiting = false;
+      task.result = task.saw_i ? HrcPollResult::ONLY_I : HrcPollResult::TIMEOUT;
+    }
+  }
   if (!this->enabled_ || this->tcp_client_connected_)
     return 0;
 
@@ -480,6 +563,31 @@ size_t RamsesPoller::tick(uint64_t now_ms, const SendCallback &send_fn) {
     if (this->has_sent_any_ && now_ms >= this->last_tx_ms_ &&
         (now_ms - this->last_tx_ms_ < POLL_INTER_CMD_GAP_MS)) {
       return 0;
+    }
+  }
+
+  if (!pairing_active && !this->shadow_mode_) {
+    for (auto &[unit, task] : hrc_tasks_) {
+      if (task.waiting || task.next_due_ms > now_ms)
+        continue;
+      auto msg = RamsesMessageBuilder::query()
+                     .from(task.source)
+                     .to(unit)
+                     .opcode(0x31DA)
+                     .payload({0x00})
+                     .build();
+      bool ok = send_fn && send_fn(msg);
+      task.next_due_ms = now_ms + task.interval_ms;
+      task.saw_i = false;
+      task.waiting = ok;
+      task.result =
+          ok ? HrcPollResult::WAITING : HrcPollResult::QUEUE_UNAVAILABLE;
+      if (ok) {
+        task.sent_ms = now_ms;
+        this->last_tx_ms_ = now_ms;
+        this->has_sent_any_ = true;
+      }
+      return ok ? 1 : 0;
     }
   }
 

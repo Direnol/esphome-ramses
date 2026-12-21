@@ -137,6 +137,18 @@ void RamsesESPComponent::start_tcp_server() {
   ESP_LOGI(TAG, "RAMSES HGI80 TCP Server listening on port %u", this->port_);
 }
 
+void RamsesESPComponent::register_hrc_poll(const RamsesAddress &unit,
+                                           const RamsesAddress &source,
+                                           uint32_t interval_ms,
+                                           uint32_t timeout_ms,
+                                           uint32_t startup_delay_ms) {
+  uint64_t now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000ULL);
+  if (!this->poller_.register_hrc_poll(unit, source, interval_ms, timeout_ms,
+                                       startup_delay_ms, now_ms))
+    ESP_LOGE(TAG, "Invalid or conflicting HRC poll configuration for %s",
+             unit.to_string().c_str());
+}
+
 void RamsesESPComponent::register_polled_device(const RamsesAddress &addr,
                                                 PollerDeviceType type) {
   uint64_t now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000ULL);
@@ -174,9 +186,13 @@ void RamsesESPComponent::loop() {
 
   // 3. Process outbound RAMSES messages and scheduled active polls
   if (!this->paused_) {
-    this->poller_.tick(now_ms, [this](const RamsesMessage &msg) {
-      return this->send_message(msg);
-    });
+    bool pairing_active = false;
+    for (auto &callback : this->polling_pause_callbacks_)
+      pairing_active |= callback();
+    this->poller_.tick(
+        now_ms,
+        [this](const RamsesMessage &msg) { return this->send_message(msg); },
+        pairing_active);
     this->process_tx_queue();
   }
 }

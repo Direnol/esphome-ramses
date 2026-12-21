@@ -58,6 +58,12 @@ public:
   }
   RamsesPoller &poller() { return this->poller_; }
   const RamsesPoller &poller() const { return this->poller_; }
+  void add_polling_pause_callback(std::function<bool()> callback) {
+    this->polling_pause_callbacks_.push_back(callback);
+  }
+  void register_hrc_poll(const RamsesAddress &unit, const RamsesAddress &source,
+                         uint32_t interval_ms, uint32_t timeout_ms,
+                         uint32_t startup_delay_ms);
   void register_polled_device(const RamsesAddress &addr,
                               PollerDeviceType type = PollerDeviceType::AUTO);
   void register_polled_zone(const RamsesAddress &ctl_addr, uint8_t zone_index,
@@ -107,6 +113,7 @@ protected:
   uart_port_t uart_num_{UART_NUM_1};
   uint16_t port_{6638};
 
+  std::vector<std::function<bool()>> polling_pause_callbacks_;
   CC1101Driver cc1101_;
   RamsesFrameHandler frame_handler_;
   RamsesPoller poller_;

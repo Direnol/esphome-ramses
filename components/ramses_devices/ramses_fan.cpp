@@ -146,6 +146,9 @@ void RamsesFan::setup() {
 
   this->setup_base();
 #ifdef USE_ESP_IDF
+  if (this->parent_ != nullptr)
+    this->parent_->add_polling_pause_callback(
+        [this]() { return this->is_pairing(); });
   if (this->parent_ != nullptr && this->device_address_.is_valid) {
     this->parent_->register_polled_device(this->device_address_,
                                           ramses_esp::PollerDeviceType::FAN);

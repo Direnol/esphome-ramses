@@ -99,6 +99,29 @@ struct PollingTask {
   uint8_t payload_len{0};
 };
 
+enum class HrcPollResult : uint8_t {
+  IDLE,
+  WAITING,
+  REPLY,
+  ONLY_I,
+  TIMEOUT,
+  QUEUE_UNAVAILABLE
+};
+
+struct HrcPollingTask {
+  RamsesAddress source;
+  uint32_t startup_delay_ms{10000};
+  uint32_t interval_ms{60000};
+  uint32_t timeout_ms{10000};
+  uint64_t next_due_ms{0};
+  uint64_t sent_ms{0};
+  bool waiting{false};
+  bool saw_i{false};
+  HrcPollResult result{HrcPollResult::IDLE};
+};
+
+const char *hrc_poll_result_to_string(HrcPollResult result);
+
 /// Platform-agnostic active polling scheduler mirroring ramses_rf
 /// PollingManager.
 class RamsesPoller {
@@ -123,6 +146,14 @@ public:
   const RamsesAddress &get_gateway_address() const {
     return this->gateway_addr_;
   }
+
+  // Explicit HRC polling owns the entire schedule for this address, so legacy
+  // FAN registration cannot add a second polling owner. Re-registration is
+  // idempotent.
+  bool register_hrc_poll(const RamsesAddress &unit, const RamsesAddress &source,
+                         uint32_t interval_ms, uint32_t timeout_ms,
+                         uint32_t startup_delay_ms, uint64_t now_ms);
+  const HrcPollingTask *get_hrc_poll(const RamsesAddress &unit) const;
 
   /// Register a device for active polling and materialize its schedule tasks.
   void register_device(const RamsesAddress &addr,
@@ -149,7 +180,8 @@ public:
 
   /// Advance missed-poll accounting, FAN retries, and dispatch at most one due
   /// poll.
-  size_t tick(uint64_t now_ms, const SendCallback &send_fn);
+  size_t tick(uint64_t now_ms, const SendCallback &send_fn,
+              bool pairing_active = false);
 
   /// Construct the outbound RQ RamsesMessage corresponding to a polling task.
   RamsesMessage build_poll_message(const PollingTask &task) const;
@@ -196,6 +228,7 @@ protected:
   bool has_sent_any_{false};
   uint64_t last_tx_ms_{0};
 
+  std::map<RamsesAddress, HrcPollingTask> hrc_tasks_;
   std::map<RamsesAddress, PolledDevice> devices_;
   std::map<PollingTaskKey, PollingTask> tasks_;
 };
