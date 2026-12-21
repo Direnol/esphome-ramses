@@ -142,6 +142,18 @@ void test_raw_frame_header_type() {
   }
 }
 
+void test_builder_header_type() {
+  auto src = RamsesAddress::from_string("29:123457");
+  auto dst = RamsesAddress::from_string("32:123456");
+  for (auto type : {RAMSES_MSG_RQ, RAMSES_MSG_I, RAMSES_MSG_W, RAMSES_MSG_RP}) {
+    auto msg = RamsesMessage::builder(type).from(src).to(dst)
+                   .opcode(0x22F1).payload({0, 3, 4}).build();
+    auto header = raw_frame_header(msg.to_raw_frame());
+    TEST_ASSERT(((header & HDR_T_MASK) >> HDR_T_SHIFT) == type,
+                "Builder payload metadata preserves on-air message type");
+  }
+}
+
 int main() {
   std::cout << "========================================\n";
   std::cout << " Running ESPHome RAMSES Native Unit Tests\n";
@@ -152,6 +164,7 @@ int main() {
   test_hgi80_parsing_and_formatting();
   test_raw_frame_construction();
   test_raw_frame_header_type();
+  test_builder_header_type();
 
   std::cout << "\n========================================\n";
   std::cout << " Test Summary: " << tests_passed << "/" << tests_run
