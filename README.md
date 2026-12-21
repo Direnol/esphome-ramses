@@ -16,6 +16,8 @@ See [CC1101 and Orcon troubleshooting](docs/orcon-troubleshooting.md) for radio 
 
 [Orcon telemetry and polling](docs/orcon-telemetry.md) provides grouped HRC and room-panel sensors, opt-in periodic HRC queries and a configurable Radio Link diagnostic.
 
+See the [Orcon audit, HA controls and coverage matrix](docs/orcon-audit.md) and [complete esp32devk12 example](examples/esp32devk12.yaml).
+
 ---
 
 ## Core Components

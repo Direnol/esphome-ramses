@@ -103,3 +103,6 @@ commands. Do not infer these from native tests.
 
 See [migration provenance and local validation](orcon-validation.md) for the
 imported commit mapping, tool versions and completed checks.
+
+The optional [confirmed Orcon controller](orcon-audit.md) adds experimental timer
+buttons, journals and diagnostic RX events without changing the legacy fan profile.

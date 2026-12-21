@@ -1,5 +1,8 @@
 # Orcon telemetry and HRC polling
 
+For the optional confirmed controls, passive journals and HA RX events, see the
+[current Orcon audit and complete configuration](orcon-audit.md).
+
 The grouped sensor interface is an opt-in installation profile alongside the
 existing `type:` sensor syntax. It uses the decoded `RamsesMessage` callbacks
 already dispatched from the radio receive queue in the main loop. Without an
@@ -187,7 +190,8 @@ conflicting groups, legacy type sensors and passive compatibility through the
 real ESPHome config loader. Run it in the environment containing ESPHome.
 
 Command confirmations, mode/select synchronization, sequential panel probes and
-the optional Home Assistant RX event stream remain outside this follow-up. No
+the optional Home Assistant RX event stream are provided by the opt-in controller
+described in [the subsequent audit](orcon-audit.md). No
 board RF behavior is established by native tests or firmware compilation. On the
 board, verify the first RQ, the configured interval, the matching RP and changed
 sensor values; then verify link OFF after the configured silence period and ON
