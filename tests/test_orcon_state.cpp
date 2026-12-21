@@ -170,4 +170,12 @@ int main() {
   initial.receive(short_status, 2);
   assert(initial.actual.mode == 2);
   assert(initial.last_passive_rx.find("mode=2") != std::string::npos);
+  assert(orcon_mode_name(4) == "auto");
+  startup.payload[18] = 0x18;
+  initial.scope("known", 10);
+  auto automatic_event = initial.receive(startup, 11);
+  assert(automatic_event.at("mode") == "auto");
+  assert(initial.last_passive_rx.find("mode=auto") != std::string::npos);
+  initial.command(4, false, 12);
+  assert(initial.last_command.find("auto") != std::string::npos);
 }

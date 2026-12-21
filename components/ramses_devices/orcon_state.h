@@ -73,7 +73,7 @@ inline std::string orcon_number(float value) {
   return text;
 }
 inline std::string orcon_mode_name(int mode) {
-  return mode == 4 ? "Авто" : std::to_string(mode);
+  return mode == 4 ? "auto" : std::to_string(mode);
 }
 inline std::string orcon_hex(const uint8_t *bytes, size_t count) {
   static const char digits[] = "0123456789ABCDEF";

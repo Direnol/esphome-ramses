@@ -57,7 +57,7 @@ that RF reached the unit or that HA accepted an event.
 
 ## Controls and observed state
 
-The primary interface is **Orcon Mode** plus timer buttons. Mode choices 1/2/3/Авто
+The primary interface is **Orcon Mode** plus timer buttons. Mode choices 1/2/3/Auto
 produce exactly `000104/000204/000304/000404` in I 22F1. Mode 0 has a read-only
 `0 (status only)` option, used to display an observed zero timer without
 pretending permanent OFF. Selecting that display option sends nothing.
@@ -79,7 +79,7 @@ One action queues one command, with no automatic retransmission.
 
 The controller keeps actual state separate from desired state. Select state
 changes only from matching HRC status. Long 31D9 b2=02/03/04/05 means
-1/2/3/Авто; 01 means observed zero. 31DA b18=01/02/03 means 1/2/3,
+1/2/3/Auto; 01 means observed zero. 31DA b18=01/02/03 means 1/2/3,
 18/58 means Auto, 0B/0C/0D means timers 1/2/3, and 15 means timer 0.
 Hex 41 is unknown, never speed 1. Short status cannot establish timer duration
 or cancel a known timer. Full non-timer status exits a temporary mode.

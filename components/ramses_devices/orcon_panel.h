@@ -169,8 +169,9 @@ protected:
     if (scope_ && scope_->current_option() != state_.rx_scope)
       scope_->publish_state(state_.rx_scope);
     if (mode_ && state_.actual.mode >= 0) {
-      auto value = state_.actual.mode == 0
-                       ? std::string("0 (status only)")
+      auto value = state_.actual.mode == 0 ? std::string("0 (status only)")
+                   : state_.actual.mode == 4
+                       ? std::string("Auto")
                        : orcon_mode_name(state_.actual.mode);
       if (mode_->current_option() != value)
         mode_->publish_state(value);
@@ -202,7 +203,7 @@ inline void OrconPanelSelect::control(const std::string &value) {
     return;
   if (scope_)
     panel_->scope(value);
-  else if (value == "Авто")
+  else if (value == "Auto")
     panel_->command(4, false);
   else if (value == "1" || value == "2" || value == "3")
     panel_->command(value[0] - '0', false);

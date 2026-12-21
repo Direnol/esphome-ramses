@@ -132,7 +132,7 @@ async def to_code(config):
             cg.add(var.add_known(source))
         if "mode" in item:
             entity = await select.new_select(
-                item["mode"], options=["1", "2", "3", "Авто", "0 (status only)"]
+                item["mode"], options=["1", "2", "3", "Auto", "0 (status only)"]
             )
             cg.add(entity.set_panel(var, False))
             cg.add(var.set_mode(entity))

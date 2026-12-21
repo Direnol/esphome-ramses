@@ -52,6 +52,10 @@ with tempfile.TemporaryDirectory() as directory:
         "!secret", lambda loader, node: loader.construct_scalar(node)
     )
     validated = loader.load(run(source))
+    assert validated["ramses_devices"]["orcon"][0]["mode"]["name"] == "Orcon Mode"
+    if len(sys.argv) > 1:
+        generated_mode = Path(sys.argv[1]).read_text()
+        assert '"Auto"' in generated_mode
     fields = [
         value
         for group in validated["sensor"]
