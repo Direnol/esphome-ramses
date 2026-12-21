@@ -17,3 +17,5 @@ CONF_ZONE_INDEX = "zone_index"
 CONF_RELAY_INDEX = "relay_index"
 
 CONFIG_SCHEMA = cv.Schema({})
+
+RamsesEntityBase = ramses_devices_ns.class_("RamsesEntityBase")

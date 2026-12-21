@@ -154,3 +154,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_link_options(test_radio_spi PRIVATE -fsanitize=address)
 endif()
 add_test(NAME RadioSpiTest COMMAND test_radio_spi)
+
+add_executable(test_orcon_telemetry
+    test_orcon_telemetry.cpp
+    ../components/ramses_esp/ramses_message.cpp
+    ../components/ramses_esp/ramses_codec.cpp
+    ../components/ramses_esp/ramses_decoder.cpp
+)
+add_test(NAME OrconTelemetryTest COMMAND test_orcon_telemetry)

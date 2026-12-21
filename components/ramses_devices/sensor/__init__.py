@@ -9,7 +9,7 @@ from .. import (
     ramses_devices_ns,
 )
 
-AUTO_LOAD = ["ramses_esp"]
+AUTO_LOAD = ["ramses_esp", "ramses_devices"]
 DEPENDENCIES = ["ramses_esp"]
 
 RamsesSensor = ramses_devices_ns.class_(
@@ -51,7 +51,7 @@ SENSOR_TYPES = {
     "fault_code": RamsesSensorType.FAULT_CODE,
 }
 
-CONFIG_SCHEMA = (
+LEGACY_SCHEMA = (
     sensor.sensor_schema(
         RamsesSensor,
         accuracy_decimals=0,
@@ -69,7 +69,7 @@ CONFIG_SCHEMA = (
 )
 
 
-async def to_code(config):
+async def legacy_to_code(config):
     var = cg.new_Pvariable(config[cv.CONF_ID])
     await cg.register_component(var, config)
     await sensor.register_sensor(var, config)
@@ -84,3 +84,91 @@ async def to_code(config):
         cg.add(var.set_zone_index(config[CONF_ZONE_INDEX]))
     if CONF_RELAY_INDEX in config:
         cg.add(var.set_relay_index(config[CONF_RELAY_INDEX]))
+
+
+RamsesTelemetry = ramses_devices_ns.class_("RamsesTelemetry", cg.Component, RamsesEntityBase)
+# Order matches OrconField. Units are intentionally absent for uncalibrated raw values.
+TELEMETRY_FIELDS = {
+    "co2": ("ppm", 0, "carbon_dioxide"),
+    "extract_humidity": ("%", 0, "humidity"),
+    "outdoor_humidity": ("%", 0, "humidity"),
+    "exhaust_temperature": ("°C", 2, "temperature"),
+    "supply_temperature": ("°C", 2, "temperature"),
+    "extract_temperature": ("°C", 2, "temperature"),
+    "outdoor_temperature": ("°C", 2, "temperature"),
+    "bypass_position": ("%", 1, None),
+    "exhaust_fan_speed": ("%", 1, None),
+    "supply_fan_speed": ("%", 1, None),
+    "timer_remaining": ("min", 0, "duration"),
+    "supply_airflow": ("m³/h", 1, "volume_flow_rate"),
+    "exhaust_airflow": ("m³/h", 1, "volume_flow_rate"),
+    "demand_raw": (None, 0, None),
+    "rx_raw": (None, 0, None),
+    "last_button_code": (None, 0, None),
+    "humidity": ("%", 0, "humidity"),
+}
+
+
+def physical_address(value):
+    import re
+    value = cv.string(value)
+    if not re.fullmatch(r"[0-9]{2}:[0-9]{6}", value):
+        raise cv.Invalid("Expected TT:NNNNNN")
+    kind, number = map(int, value.split(":"))
+    if kind > 63 or number > 262143 or kind == 63 or value == "00:000000":
+        raise cv.Invalid("Expected a physical unicast RAMSES address")
+    return value
+
+
+GROUP_SCHEMA = cv.Schema({
+    cv.GenerateID(): cv.declare_id(RamsesTelemetry),
+    cv.Required(CONF_RAMSES_ESP_ID): cv.use_id(cg.Component),
+    cv.Required(CONF_DEVICE_ADDRESS): physical_address,
+    cv.Optional("unit"): physical_address,
+    cv.Optional("local_address"): physical_address,
+    cv.Optional("accept_rp", default=False): cv.boolean,
+    cv.Optional("passive_only", default=True): cv.boolean,
+    cv.Optional("stale_after", default="10min"): cv.All(
+        cv.positive_time_period_milliseconds, cv.Range(max=cv.TimePeriod(milliseconds=2147483647))),
+    **{cv.Optional(key): sensor.sensor_schema(
+        accuracy_decimals=accuracy, state_class="measurement",
+        **({"unit_of_measurement": unit} if unit else {}),
+        **({"device_class": device_class} if device_class else {}))
+       for key, (unit, accuracy, device_class) in TELEMETRY_FIELDS.items()},
+}).extend(cv.COMPONENT_SCHEMA)
+
+
+def validate_group(config):
+    config = GROUP_SCHEMA(config)
+    if not config["passive_only"]:
+        raise cv.Invalid("Grouped telemetry currently supports passive_only: true")
+    if config["accept_rp"] and "local_address" not in config:
+        raise cv.Invalid("accept_rp requires local_address")
+    return config
+
+
+def config_schema(config):
+    return LEGACY_SCHEMA(config) if CONF_TYPE in config else validate_group(config)
+
+
+CONFIG_SCHEMA = config_schema
+
+
+async def to_code(config):
+    if CONF_TYPE in config:
+        return await legacy_to_code(config)
+    var = cg.new_Pvariable(config[cv.CONF_ID])
+    await cg.register_component(var, config)
+    hub = await cg.get_variable(config[CONF_RAMSES_ESP_ID])
+    cg.add(var.set_parent(hub))
+    cg.add(var.set_device_address(config[CONF_DEVICE_ADDRESS]))
+    cg.add(var.set_stale_after(config["stale_after"].total_milliseconds))
+    cg.add(var.set_accept_rp(config["accept_rp"]))
+    if "unit" in config:
+        cg.add(var.set_unit(config["unit"]))
+    if "local_address" in config:
+        cg.add(var.set_local_address(config["local_address"]))
+    for index, key in enumerate(TELEMETRY_FIELDS):
+        if key in config:
+            entity = await sensor.new_sensor(config[key])
+            cg.add(var.set_field(index, entity))
