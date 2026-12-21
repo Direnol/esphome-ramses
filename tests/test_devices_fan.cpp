@@ -426,11 +426,42 @@ void test_orcon_regression() {
 
 }
 
+void test_vmn_fan_interface_limits() {
+  RecordingFan fan;
+  fan.set_device_address("32:136559");
+  fan.set_fake_remote_address("29:205687");
+  fan.set_profile_vmn_15lf01(true);
+  fan.setup();
+  for (auto item : {std::pair<int, int>{1, 1},
+                    {33, 1},
+                    {34, 2},
+                    {66, 2},
+                    {67, 3},
+                    {100, 3}}) {
+    auto call = fan.make_call();
+    call.set_speed(item.first);
+    call.perform();
+    TEST_ASSERT(fan.sent.back().payload[1] == item.second,
+                "Legacy percentage quantization audited");
+  }
+  auto count = fan.sent.size();
+  auto off = fan.make_call();
+  off.set_state(false);
+  off.perform();
+  TEST_ASSERT(fan.sent.size() == count,
+              "VMN profile has no supported permanent OFF");
+  auto automatic = fan.make_call();
+  automatic.set_preset_mode("auto");
+  automatic.perform();
+  TEST_ASSERT(fan.sent.back().payload[1] == 4, "Auto command is exact");
+}
+
 int main() {
   std::cout << "========================================\n";
   std::cout << "Running Ramses Fan Platform Unit Tests\n";
   std::cout << "========================================\n";
 
+  test_vmn_fan_interface_limits();
   test_orcon_regression();
   test_fan_rx_status();
   test_fan_rx_31d9_status();

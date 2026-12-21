@@ -63,10 +63,13 @@ class RamsesTelemetry : public Component, public RamsesEntityBase {
     if (parent_ && poll_status_) {
       auto task = parent_->poller().get_hrc_poll(device_address_);
       if (task &&
-          (!poll_status_published_ || last_poll_result_ != task->result)) {
+          (!poll_status_published_ || last_poll_result_ != task->result ||
+           last_poll_paused_ != task->paused)) {
         poll_status_->publish_state(
-            ramses_esp::hrc_poll_result_to_string(task->result));
+            task->paused ? "paused"
+                         : ramses_esp::hrc_poll_result_to_string(task->result));
         last_poll_result_ = task->result;
+        last_poll_paused_ = task->paused;
         poll_status_published_ = true;
       }
     }
@@ -80,6 +83,10 @@ class RamsesTelemetry : public Component, public RamsesEntityBase {
  protected:
   virtual uint32_t now_() const { return millis(); }
   bool matches(const ramses_esp::RamsesMessage &msg) const override {
+    if (device_address_.dev_class == 32 && msg.opcode[0] == 0x31 &&
+        (msg.opcode[1] == 0xD9 || msg.opcode[1] == 0xDA))
+      return ramses_esp::hrc_status_matches(msg, device_address_, local_) &&
+             (msg.type == ramses_esp::RAMSES_MSG_I || accept_rp_);
     return orcon_route(msg, device_address_, unit_, local_, accept_rp_);
   }
   void handle_message(const ramses_esp::RamsesMessage &msg) override {
@@ -114,6 +121,7 @@ class RamsesTelemetry : public Component, public RamsesEntityBase {
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *poll_status_{nullptr};
   bool poll_status_published_{false};
+  bool last_poll_paused_{false};
   ramses_esp::HrcPollResult last_poll_result_{ramses_esp::HrcPollResult::IDLE};
 #endif
   bool accept_rp_{false};

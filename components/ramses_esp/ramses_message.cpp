@@ -108,6 +108,7 @@ void RamsesAddress::to_bytes(uint8_t *bytes) const {
 
 void RamsesMessage::reset() {
   this->type = RAMSES_MSG_I;
+  this->received_at_ms = 0;
   this->fields = 0;
   this->rx_fields = 0;
   this->error = 0;

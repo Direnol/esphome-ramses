@@ -89,6 +89,7 @@ struct RamsesMessage {
   uint8_t payload[RAMSES_MAX_PAYLOAD]{0};
 
   char timestamp[36]{0};
+  uint32_t received_at_ms{0}; // Local monotonic RX metadata; never serialized.
 
   void reset();
 

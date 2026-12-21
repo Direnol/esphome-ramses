@@ -26,7 +26,7 @@ inline bool hrc_status_matches(const RamsesMessage &msg,
   if (msg.type == RAMSES_MSG_I)
     return flags == (RAMSES_F_ADDR0 | RAMSES_F_ADDR2) &&
            RamsesAddress::from_bytes(msg.addr[2]) == unit;
-  return msg.type == RAMSES_MSG_RP && local.is_valid &&
+  return msg.type == RAMSES_MSG_RP && msg.opcode[1] == 0xDA && local.is_valid &&
          flags == (RAMSES_F_ADDR0 | RAMSES_F_ADDR1) &&
          RamsesAddress::from_bytes(msg.addr[1]) == local;
 }

@@ -545,15 +545,17 @@ RamsesMessage RamsesPoller::build_poll_message(const PollingTask &task) const {
 }
 
 size_t RamsesPoller::tick(uint64_t now_ms, const SendCallback &send_fn,
-                          bool pairing_active) {
+                          bool pairing_active, bool radio_paused) {
   // Timeouts continue during pauses; no catch-up burst is scheduled afterwards.
   for (auto &[unit, task] : hrc_tasks_) {
+    task.paused =
+        !enabled_ || tcp_client_connected_ || pairing_active || radio_paused;
     if (task.waiting && now_ms - task.sent_ms >= task.timeout_ms) {
       task.waiting = false;
       task.result = task.saw_i ? HrcPollResult::ONLY_I : HrcPollResult::TIMEOUT;
     }
   }
-  if (!this->enabled_ || this->tcp_client_connected_)
+  if (!this->enabled_ || this->tcp_client_connected_ || radio_paused)
     return 0;
 
   if (!this->shadow_mode_) {

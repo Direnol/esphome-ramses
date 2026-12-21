@@ -318,6 +318,7 @@ void RamsesFrameHandler::handle_rx_done() {
 #else
   this->last_rx_ms_ = 1000;
 #endif
+  this->current_msg_.received_at_ms = this->last_rx_ms_;
   if (this->cc1101_ != nullptr) {
     this->current_msg_.rssi = this->cc1101_->read_rssi();
     this->current_msg_.rx_fields |= RAMSES_F_RSSI;

@@ -68,6 +68,7 @@ int main() {
   assert(!task->waiting && task->result == HrcPollResult::TIMEOUT);
   poller.set_tcp_client_connected(true);
   assert(poller.tick(300000, send) == 0);
+  assert(task->paused);
   poller.set_tcp_client_connected(false);
   assert(poller.tick(300000, send, true) == 0); // Binding has priority.
   queue_ok = false;

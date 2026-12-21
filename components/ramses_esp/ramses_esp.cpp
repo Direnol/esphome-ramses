@@ -184,17 +184,16 @@ void RamsesESPComponent::loop() {
   this->handle_tcp_clients();
   this->poller_.set_tcp_client_connected(!this->client_fds_.empty());
 
-  // 3. Process outbound RAMSES messages and scheduled active polls
-  if (!this->paused_) {
-    bool pairing_active = false;
-    for (auto &callback : this->polling_pause_callbacks_)
-      pairing_active |= callback();
-    this->poller_.tick(
-        now_ms,
-        [this](const RamsesMessage &msg) { return this->send_message(msg); },
-        pairing_active);
+  // 3. Update poll deadlines and pause state even while the radio is paused.
+  bool pairing_active = false;
+  for (auto &callback : this->polling_pause_callbacks_)
+    pairing_active |= callback();
+  this->poller_.tick(
+      now_ms,
+      [this](const RamsesMessage &msg) { return this->send_message(msg); },
+      pairing_active, this->paused_);
+  if (!this->paused_)
     this->process_tx_queue();
-  }
 }
 
 bool RamsesESPComponent::send_message(const RamsesMessage &msg) {

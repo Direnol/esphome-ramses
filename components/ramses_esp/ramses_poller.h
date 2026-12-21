@@ -115,6 +115,7 @@ struct HrcPollingTask {
   uint32_t timeout_ms{10000};
   uint64_t next_due_ms{0};
   uint64_t sent_ms{0};
+  bool paused{false};
   bool waiting{false};
   bool saw_i{false};
   HrcPollResult result{HrcPollResult::IDLE};
@@ -181,7 +182,7 @@ public:
   /// Advance missed-poll accounting, FAN retries, and dispatch at most one due
   /// poll.
   size_t tick(uint64_t now_ms, const SendCallback &send_fn,
-              bool pairing_active = false);
+              bool pairing_active = false, bool radio_paused = false);
 
   /// Construct the outbound RQ RamsesMessage corresponding to a polling task.
   RamsesMessage build_poll_message(const PollingTask &task) const;

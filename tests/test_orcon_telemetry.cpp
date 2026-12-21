@@ -105,4 +105,76 @@ int main() {
   hrc_telemetry.now = 399;
   hrc_telemetry.loop();
   assert(!link.state);
+  auto bedroom601 =
+      parse("060  I --- 37:021756 --:------ 37:021756 1298 003 000259");
+  assert(decode_orcon(bedroom601).values[size_t(OrconField::CO2)] == 601);
+  Telemetry bedroom_ttl;
+  esphome::sensor::Sensor bedroom_value;
+  bedroom_ttl.set_device_address("37:021756");
+  bedroom_ttl.set_stale_after(600000);
+  bedroom_ttl.set_field(size_t(OrconField::CO2), &bedroom_value);
+  bedroom_ttl.on_message(bedroom601);
+  bedroom_ttl.now = 599999;
+  bedroom_ttl.loop();
+  assert(bedroom_value.state == 601);
+  bedroom_ttl.now = 600000;
+  bedroom_ttl.loop();
+  assert(std::isnan(bedroom_value.state));
+  bedroom_ttl.on_message(bedroom601);
+  assert(bedroom_value.state == 601);
+  Telemetry hrc_ttl;
+  esphome::sensor::Sensor hrc_value;
+  hrc_ttl.set_device_address("32:136559");
+  hrc_ttl.set_stale_after(300000);
+  hrc_ttl.set_field(size_t(OrconField::SUPPLY_TEMPERATURE), &hrc_value);
+  hrc_ttl.on_message(hrc);
+  hrc_ttl.now = 299999;
+  hrc_ttl.loop();
+  assert(!std::isnan(hrc_value.state));
+  hrc_ttl.now = 300000;
+  hrc_ttl.loop();
+  assert(std::isnan(hrc_value.state));
+  hrc_ttl.on_message(hrc);
+  assert(!std::isnan(hrc_value.state));
+
+  Telemetry all_hrc;
+  all_hrc.set_device_address("32:136559");
+  std::array<esphome::sensor::Sensor, 13> sensors;
+  for (size_t i = 0; i < 13; ++i)
+    all_hrc.set_field(i, &sensors[i]);
+  auto original_hrc = hrc;
+  original_hrc.payload[5] = 46;
+  all_hrc.on_message(original_hrc);
+  const float expected_values[] = {NAN, 46, 38, 16.70, 23.70,  23.24, 14.75,
+                                   0,   10, 10, 58,    28.872, 25.884};
+  // Every configured HRC field is published through the real component
+  // callback.
+  for (size_t i = 0; i < 13; ++i) {
+    if (std::isnan(expected_values[i]))
+      assert(std::isnan(sensors[i].state));
+    else
+      assert(std::fabs(sensors[i].state - expected_values[i]) < 0.001f);
+  }
+  auto foreign_destination = hrc;
+  foreign_destination.fields &= ~RAMSES_F_ADDR2;
+  foreign_destination.fields |= RAMSES_F_ADDR1;
+  RamsesAddress::from_string("32:144941").to_bytes(foreign_destination.addr[1]);
+  foreign_destination.payload[9] = 0;
+  all_hrc.on_message(foreign_destination);
+  assert(std::fabs(sensors[size_t(OrconField::SUPPLY_TEMPERATURE)].state -
+                   23.70) < 0.001f);
+  Telemetry living;
+  esphome::sensor::Sensor living_co2;
+  living.set_device_address("37:021761"); living.set_unit("32:136559");
+  living.set_stale_after(600000); living.set_field(size_t(OrconField::CO2), &living_co2);
+  living.on_message(parse("065  I --- 37:021761 --:------ 37:021761 1298 003 00026A"));
+  assert(living_co2.state==618);
+  living.on_message(parse("065 RP --- 37:021761 18:000730 --:------ 1298 003 0001FA"));
+  assert(living_co2.state==618);
+  living.now=599999;
+  living.on_message(parse("065  I --- 37:021761 32:144941 --:------ 1298 003 000259"));
+  living.now=600000; living.loop(); assert(std::isnan(living_co2.state));
+  living.on_message(parse("065  I --- 37:021761 32:136559 --:------ 1298 003 00026A"));
+  assert(living_co2.state==618);
+
 }
