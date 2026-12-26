@@ -55,9 +55,7 @@ public:
   }
 
   void on_message(const ramses_esp::RamsesMessage &msg) {
-    if (this->matches(msg)) {
-      this->handle_message(msg);
-    }
+    this->process_message(msg);
   }
 
   virtual bool matches_opcode(uint16_t opcode) const { return true; }
@@ -65,6 +63,11 @@ public:
 protected:
   ramses_esp::RamsesESPComponent *parent_{nullptr};
   ramses_esp::RamsesAddress device_address_;
+
+  virtual void process_message(const ramses_esp::RamsesMessage &msg) {
+    if (this->matches(msg))
+      this->handle_message(msg);
+  }
 
   virtual bool matches(const ramses_esp::RamsesMessage &msg) const {
     uint16_t opcode = ((uint16_t)msg.opcode[0] << 8) | msg.opcode[1];
@@ -79,9 +82,7 @@ protected:
     if (this->parent_ != nullptr) {
       this->parent_->add_raw_message_callback(
           [this](const ramses_esp::RamsesMessage &msg) {
-            if (this->matches(msg)) {
-              this->handle_message(msg);
-            }
+            this->process_message(msg);
           });
     }
 #endif

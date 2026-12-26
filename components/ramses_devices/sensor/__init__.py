@@ -16,7 +16,7 @@ def AUTO_LOAD(config):
     components = ["ramses_esp", "ramses_devices"]
     if config and "radio_link" in config:
         components.append("binary_sensor")
-    if config and "poll_status" in config:
+    if config and ("poll_status" in config or "co2_diagnostics" in config):
         components.append("text_sensor")
     return components
 
@@ -151,11 +151,49 @@ POLL_SCHEMA = cv.Schema(
 )
 
 
+CO2_NUMBERS = {
+    "last_rx": "s",
+    "last_valid": "s",
+    "valid_age": "s",
+    "rx_interval": "s",
+    "valid_interval": "s",
+    "max_valid_interval": "s",
+    "valid_count": None,
+    "invalid_count": None,
+    "rejected_count": None,
+    "duplicate_count": None,
+    "stale_count": None,
+    "invalid_unknown_count": None,
+    "last_gap": "s",
+}
+CO2_TEXTS = ("raw", "last_result", "status", "last_unknown")
+CO2_SCHEMA = cv.Schema(
+    {
+        cv.Optional("debug", default=False): cv.boolean,
+        **{
+            cv.Optional(key): sensor.sensor_schema(
+                accuracy_decimals=3 if unit else 0,
+                entity_category="diagnostic",
+                **({"unit_of_measurement": unit} if unit else {}),
+            )
+            for key, unit in CO2_NUMBERS.items()
+        },
+        **{
+            cv.Optional(key): text_sensor.text_sensor_schema(
+                entity_category="diagnostic"
+            )
+            for key in CO2_TEXTS
+        },
+    }
+)
+
+
 GROUP_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(RamsesTelemetry),
         cv.Required(CONF_RAMSES_ESP_ID): cv.use_id(RamsesESPComponent),
         cv.Required(CONF_DEVICE_ADDRESS): physical_address,
+        cv.Optional("co2_diagnostics"): CO2_SCHEMA,
         cv.Optional("unit"): physical_address,
         cv.Optional("local_address"): physical_address,
         cv.Optional("accept_rp", default=False): cv.boolean,
@@ -189,6 +227,10 @@ def validate_group(config):
     explicit_accept_rp = config.get("accept_rp")
     config = GROUP_SCHEMA(config)
     config.setdefault("passive_only", "poll" not in config)
+    if "co2_diagnostics" in config and "co2" not in config:
+        raise cv.Invalid(
+            "co2_diagnostics requires the existing co2 sensor in the same group"
+        )
     if not config["passive_only"] and "poll" not in config:
         raise cv.Invalid("passive_only: false requires an explicit poll block")
     if "poll" in config:
@@ -244,6 +286,8 @@ def final_validate(config):
             )
         if any(entry["poll"] != active[0]["poll"] for entry in active):
             raise cv.Invalid("Conflicting poll settings for the same hub/device")
+    if "co2_diagnostics" in config and sum("co2" in group for group in groups) != 1:
+        raise cv.Invalid("co2_diagnostics requires one CO2 publisher per hub/source")
     return config
 
 
@@ -259,6 +303,20 @@ async def to_code(config):
     cg.add(var.set_parent(hub))
     cg.add(var.set_device_address(config[CONF_DEVICE_ADDRESS]))
     cg.add(var.set_stale_after(config["stale_after"].total_milliseconds))
+    cg.add(var.set_passive_only(config["passive_only"]))
+    if "co2_diagnostics" in config:
+        cg.add(var.enable_co2_diagnostics())
+        cg.add(var.set_co2_debug(config["co2_diagnostics"]["debug"]))
+        cg.add(var.set_diagnostic_hub(str(config[CONF_RAMSES_ESP_ID])))
+        diagnostic = config["co2_diagnostics"]
+        for index, key in enumerate(CO2_NUMBERS):
+            if key in diagnostic:
+                entity = await sensor.new_sensor(diagnostic[key])
+                cg.add(var.set_co2_number(index, entity))
+        for index, key in enumerate(CO2_TEXTS):
+            if key in diagnostic:
+                entity = await text_sensor.new_text_sensor(diagnostic[key])
+                cg.add(var.set_co2_text(index, entity))
     cg.add(var.set_accept_rp(config["accept_rp"]))
     cg.add(var.set_link_timeout(config["link_timeout"].total_milliseconds))
     if "poll" in config:

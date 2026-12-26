@@ -70,18 +70,49 @@ inline OrconValues decode_orcon(const ramses_esp::RamsesMessage &msg) {
   return out;
 }
 
+enum class OrconRouteResult {
+  ACCEPTED,
+  WRONG_SOURCE,
+  REJECTED_RP,
+  WRONG_DESTINATION,
+  REJECTED_VERB,
+  UNSUPPORTED_ADDRESSING
+};
+inline OrconRouteResult
+orcon_route_result(const ramses_esp::RamsesMessage &msg,
+                   const ramses_esp::RamsesAddress &source,
+                   const ramses_esp::RamsesAddress &unit,
+                   const ramses_esp::RamsesAddress &local, bool accept_rp) {
+  using namespace ramses_esp;
+  if (!(msg.fields & RAMSES_F_ADDR0) ||
+      RamsesAddress::from_bytes(msg.addr[0]) != source)
+    return OrconRouteResult::WRONG_SOURCE;
+  auto flags = msg.fields & (RAMSES_F_ADDR0 | RAMSES_F_ADDR1 | RAMSES_F_ADDR2);
+  bool self = flags == (RAMSES_F_ADDR0 | RAMSES_F_ADDR2);
+  bool direct = flags == (RAMSES_F_ADDR0 | RAMSES_F_ADDR1);
+  if (msg.type == RAMSES_MSG_RP && !accept_rp)
+    return OrconRouteResult::REJECTED_RP;
+  if (msg.type != RAMSES_MSG_I && msg.type != RAMSES_MSG_RP)
+    return OrconRouteResult::REJECTED_VERB;
+  if (msg.type == RAMSES_MSG_I && self)
+    return RamsesAddress::from_bytes(msg.addr[2]) == source
+               ? OrconRouteResult::ACCEPTED
+               : OrconRouteResult::WRONG_DESTINATION;
+  if (!direct)
+    return OrconRouteResult::UNSUPPORTED_ADDRESSING;
+  bool correct =
+      msg.type == RAMSES_MSG_I
+          ? (!unit.is_valid || RamsesAddress::from_bytes(msg.addr[1]) == unit)
+          : (local.is_valid && RamsesAddress::from_bytes(msg.addr[1]) == local);
+  return correct ? OrconRouteResult::ACCEPTED
+                 : OrconRouteResult::WRONG_DESTINATION;
+}
 inline bool orcon_route(const ramses_esp::RamsesMessage &msg,
                         const ramses_esp::RamsesAddress &source,
                         const ramses_esp::RamsesAddress &unit,
-                        const ramses_esp::RamsesAddress &local, bool accept_rp) {
-  using namespace ramses_esp;
-  if (!(msg.fields & RAMSES_F_ADDR0) || RamsesAddress::from_bytes(msg.addr[0]) != source) return false;
-  auto flags = msg.fields & (RAMSES_F_ADDR0 | RAMSES_F_ADDR1 | RAMSES_F_ADDR2);
-  bool self = flags == (RAMSES_F_ADDR0 | RAMSES_F_ADDR2) && RamsesAddress::from_bytes(msg.addr[2]) == source;
-  bool direct = flags == (RAMSES_F_ADDR0 | RAMSES_F_ADDR1);
-  if (msg.type == RAMSES_MSG_I)
-    return self || (direct && (!unit.is_valid || RamsesAddress::from_bytes(msg.addr[1]) == unit));
-  return accept_rp && msg.type == RAMSES_MSG_RP && direct && local.is_valid &&
-         RamsesAddress::from_bytes(msg.addr[1]) == local;
+                        const ramses_esp::RamsesAddress &local,
+                        bool accept_rp) {
+  return orcon_route_result(msg, source, unit, local, accept_rp) ==
+         OrconRouteResult::ACCEPTED;
 }
 } // namespace esphome::ramses_devices

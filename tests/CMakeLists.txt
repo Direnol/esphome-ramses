@@ -179,3 +179,12 @@ add_executable(test_orcon_state
     ../components/ramses_esp/ramses_decoder.cpp
 )
 add_test(NAME OrconStateTest COMMAND test_orcon_state)
+
+add_executable(test_co2_diagnostics
+    test_co2_diagnostics.cpp
+    ../components/ramses_esp/ramses_message.cpp
+    ../components/ramses_esp/ramses_codec.cpp
+    ../components/ramses_esp/ramses_decoder.cpp
+)
+target_compile_definitions(test_co2_diagnostics PRIVATE USE_TEXT_SENSOR)
+add_test(NAME Co2DiagnosticsTest COMMAND test_co2_diagnostics)
