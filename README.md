@@ -18,6 +18,8 @@ See [CC1101 and Orcon troubleshooting](docs/orcon-troubleshooting.md) for radio 
 
 See the [Orcon audit, HA controls and coverage matrix](docs/orcon-audit.md) and [complete esp32devk12 example](examples/esp32devk12.yaml).
 
+[Diagnosing Orcon CO2 unknown gaps](docs/orcon-co2-diagnostics.md): optional per-panel 1298 history, counters and two-room examples without panel polling.
+
 ---
 
 ## Core Components
