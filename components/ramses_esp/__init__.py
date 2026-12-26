@@ -1,5 +1,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
+from esphome import automation, pins
+from esphome.components import sensor
 from esphome.const import (
     CONF_ID,
     CONF_ON_MESSAGE,
@@ -7,10 +9,16 @@ from esphome.const import (
     CONF_TRIGGER_ID,
 )
 
-from esphome import automation, pins
-
 DEPENDENCIES = ["esp32"]
-AUTO_LOAD = ["network"]
+
+
+def AUTO_LOAD(config):
+    return (
+        ["network", "sensor"]
+        if config and "rx_queue_overflows" in config
+        else ["network"]
+    )
+
 
 ramses_esp_ns = cg.esphome_ns.namespace("ramses_esp")
 RamsesESPComponent = ramses_esp_ns.class_("RamsesESPComponent", cg.Component)
@@ -36,14 +44,23 @@ CONF_GATEWAY_ADDRESS = "gateway_address"
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(RamsesESPComponent),
+        cv.Optional("rx_queue_overflows"): sensor.sensor_schema(
+            accuracy_decimals=0,
+            entity_category="diagnostic",
+            state_class="total_increasing",
+        ),
         cv.Required(CONF_CS_PIN): pins.gpio_output_pin_schema,
         cv.Required(CONF_SCK_PIN): pins.gpio_output_pin_schema,
         cv.Required(CONF_MOSI_PIN): pins.gpio_output_pin_schema,
         cv.Required(CONF_MISO_PIN): pins.gpio_input_pin_schema,
         cv.Required(CONF_GDO0_PIN): pins.gpio_input_pin_schema,
         cv.Optional(CONF_GDO2_PIN): pins.gpio_output_pin_schema,
-        cv.Optional("frequency_offset_hz", default=0): cv.int_range(min=-1000000, max=1000000),
-        cv.Optional("radio_spi_hz", default=10000000): cv.int_range(min=100000, max=10000000),
+        cv.Optional("frequency_offset_hz", default=0): cv.int_range(
+            min=-1000000, max=1000000
+        ),
+        cv.Optional("radio_spi_hz", default=10000000): cv.int_range(
+            min=100000, max=10000000
+        ),
         cv.Optional("verify_radio", default=False): cv.boolean,
         cv.Optional(CONF_UART_NUM, default=1): cv.int_range(min=0, max=2),
         cv.Optional(CONF_PORT, default=6638): cv.port,
@@ -60,6 +77,9 @@ CONFIG_SCHEMA = cv.Schema(
 async def to_code(config):
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
+    if "rx_queue_overflows" in config:
+        entity = await sensor.new_sensor(config["rx_queue_overflows"])
+        cg.add(var.set_rx_queue_overflows(entity))
 
     cs = await cg.gpio_pin_expression(config[CONF_CS_PIN])
     cg.add(var.set_cs_pin(cs))

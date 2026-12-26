@@ -1,6 +1,10 @@
 #pragma once
 
 #include "cc1101_driver.h"
+#include <atomic>
+#ifdef USE_SENSOR
+#include "esphome/components/sensor/sensor.h"
+#endif
 #include "esphome/core/automation.h"
 #include "esphome/core/component.h"
 #include "esphome/core/gpio.h"
@@ -79,6 +83,14 @@ public:
     this->raw_message_callbacks_.push_back(callback);
   }
 
+#ifdef USE_SENSOR
+  void set_rx_queue_overflows(sensor::Sensor *sensor) {
+    rx_queue_overflows_sensor_ = sensor;
+  }
+#endif
+  uint32_t get_rx_queue_overflows() const {
+    return rx_queue_overflows_.load(std::memory_order_relaxed);
+  }
   void setup() override;
   void loop() override;
   void dump_config() override;
@@ -114,6 +126,11 @@ protected:
   uint16_t port_{6638};
 
   std::vector<std::function<bool()>> polling_pause_callbacks_;
+  std::atomic<uint32_t> rx_queue_overflows_{0};
+#ifdef USE_SENSOR
+  sensor::Sensor *rx_queue_overflows_sensor_{nullptr};
+  uint32_t rx_queue_publish_ms_{0};
+#endif
   CC1101Driver cc1101_;
   RamsesFrameHandler frame_handler_;
   RamsesPoller poller_;

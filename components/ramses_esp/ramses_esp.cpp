@@ -44,9 +44,9 @@ void RamsesESPComponent::setup() {
 
   this->frame_handler_.set_on_message_callback(
       [this](const RamsesMessage &msg) {
-        if (this->rx_msg_queue_ != nullptr) {
-          xQueueSend(this->rx_msg_queue_, &msg, 0);
-        }
+        if (this->rx_msg_queue_ == nullptr ||
+            xQueueSend(this->rx_msg_queue_, &msg, 0) != pdTRUE)
+          this->rx_queue_overflows_.fetch_add(1, std::memory_order_relaxed);
       });
 
   xTaskCreatePinnedToCore(RamsesESPComponent::radio_task_trampoline,
@@ -163,6 +163,15 @@ void RamsesESPComponent::register_polled_zone(const RamsesAddress &ctl_addr,
 }
 
 void RamsesESPComponent::loop() {
+#ifdef USE_SENSOR
+  uint32_t clock_ms = millis();
+  if (rx_queue_overflows_sensor_ &&
+      (!rx_queue_overflows_sensor_->has_state() ||
+       uint32_t(clock_ms - rx_queue_publish_ms_) >= 60000)) {
+    rx_queue_overflows_sensor_->publish_state(get_rx_queue_overflows());
+    rx_queue_publish_ms_ = clock_ms;
+  }
+#endif
   uint64_t now_ms = static_cast<uint64_t>(esp_timer_get_time() / 1000ULL);
 
   // 1. Drain decoded incoming RAMSES messages from Radio queue
